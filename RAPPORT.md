@@ -61,3 +61,17 @@ Remarque à part : `longitude` et `date_posted` n'ont aucune valeur en défaut.
 - Attrape à tort les cas encore incertains : `((HOAX??))` avec un point d'interrogation veut dire "suspecté", pas confirmé, mais compte comme canular ici.
 
 Classe très déséquilibrée (0,90 % de positifs) : à garder en tête pour la Phase 4 (les métriques) et la Phase 6 (le piège de l'accuracy).
+
+## Phase 4 : le premier verdict
+
+**Modèle** : régression logistique (`class_weight="balanced"` pour compenser le déséquilibre de la Phase 3), sur `shape` (one-hot), `duration_seconds`/`latitude`/`longitude` (numériques), `comments` (TF-IDF, 2000 mots max).
+
+**Découpage** : 70 943 lignes d'entraînement, 17 736 de test, jamais vues pendant l'entraînement (`train_test_split`, stratifié sur le label, seed fixe).
+
+**Résultat (sur le test uniquement)**
+
+| Recall | Precision |
+|---|---|
+| 99,38 % | 100,00 % |
+
+**À noter** : ces scores sont suspects tellement ils sont hauts, et `scikit-learn` le confirme à sa façon : le solveur n'arrive même pas à converger (`ConvergenceWarning`), signe que les deux classes sont quasiment parfaitement séparables. Ça sent la fuite de donnée plutôt qu'un excellent modèle. Vu en Phase 5.

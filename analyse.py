@@ -9,6 +9,15 @@ import os
 import urllib.request
 from datetime import datetime
 
+import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import precision_score, recall_score
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder
+
 # Le lien donné dans le sujet pointe vers un fichier qui n'existe plus sur
 # GitHub ("ufo-completegeocoded" sans tiret). Corrigé ici avec le vrai nom
 # de fichier du dépôt planetsig/ufo-reports, sinon le script ne tourne pas
@@ -153,8 +162,69 @@ def phase3_trier_les_canulars(enregistrements):
     return enregistrements
 
 
+# Champs utilisés par le modèle de la Phase 4. "comments" est inclus ici :
+# la Phase 5 montrera que c'est justement ce champ qui pose problème.
+CHAMPS_MODELE = ["shape", "duration_seconds", "latitude", "longitude", "comments"]
+
+
+def construire_table(enregistrements):
+    """Passe de la liste de dicts à un DataFrame exploitable par scikit-learn.
+
+    Phase 2 a laissé très peu de valeurs manquantes (5 duration_seconds,
+    1 latitude) : on les impute par la médiane plutôt que de perdre des
+    lignes labellisées pour si peu de trous.
+    """
+    df = pd.DataFrame(enregistrements)
+    for champ in ["duration_seconds", "latitude", "longitude"]:
+        df[champ] = df[champ].fillna(df[champ].median())
+    df["shape"] = df["shape"].fillna("")
+    df["comments"] = df["comments"].fillna("")
+    return df
+
+
+def phase4_premier_verdict(enregistrements):
+    """Entraîne un classifieur canular / pas canular.
+
+    class_weight="balanced" compense le déséquilibre trouvé en Phase 3
+    (0.9% de canulars) : sans ça, le modèle a tendance à imiter le
+    stagiaire de la Phase 6 et ne rien signaler du tout.
+    """
+    df = construire_table(enregistrements)
+    X = df[CHAMPS_MODELE]
+    y = df["canular"]
+
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=0.2, random_state=42, stratify=y
+    )
+
+    pretraitement = ColumnTransformer([
+        ("texte", TfidfVectorizer(max_features=2000), "comments"),
+        ("forme", OneHotEncoder(handle_unknown="ignore"), ["shape"]),
+        ("nombres", "passthrough", ["duration_seconds", "latitude", "longitude"]),
+    ])
+
+    modele = Pipeline([
+        ("pretraitement", pretraitement),
+        ("classifieur", LogisticRegression(max_iter=3000, class_weight="balanced")),
+    ])
+
+    modele.fit(X_train, y_train)
+    y_pred = modele.predict(X_test)
+
+    recall = recall_score(y_test, y_pred)
+    precision = precision_score(y_test, y_pred, zero_division=0)
+
+    print("\n=== Phase 4 : le premier verdict ===")
+    print(f"Entraînement : {len(X_train)} lignes, test (jamais vu à l'entraînement) : {len(X_test)} lignes")
+    print(f"Recall    : {recall:.2%} (sur 100 canulars réels, combien sont attrapés)")
+    print(f"Precision : {precision:.2%} (sur 100 signalements marqués, combien le sont vraiment)")
+
+    return modele, (X_test, y_test), (recall, precision)
+
+
 if __name__ == "__main__":
     chemin = telecharger_si_absent()
     lignes_ok, lignes_ko = phase1_ouvrir_la_caisse(chemin)
     enregistrements, anomalies_phase2 = phase2_rien_nest_du_bon_type(lignes_ok)
     enregistrements = phase3_trier_les_canulars(enregistrements)
+    modele, (X_test, y_test), (recall_p4, precision_p4) = phase4_premier_verdict(enregistrements)
