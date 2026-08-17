@@ -25,3 +25,24 @@ Elles ont 12 champs au lieu de 11. Exemple :
 ```
 
 Ville/état/pays vides, `duration_seconds` à 0, latitude/longitude à 0 : ce ne sont pas des vrais signalements géolocalisés, mais des notes d'éditeur du site (NUFORC) insérées dans le même fichier, avec une virgule en trop qui décale tout après le champ `shape`. Impossible de deviner ou recaler cette virgule sans risquer de mal ranger les champs suivants, d'où la mise de côté plutôt qu'un forçage.
+
+## Phase 2 : rien n'est du bon type
+
+**Décision de méthode** : conversion valeur par valeur (`float()` / `datetime.strptime()` avec try/except), pas de `pd.read_csv` avec inférence automatique. Raison : une seule valeur corrompue suffit à faire basculer toute une colonne pandas en texte, en silence (c'est l'avertissement du sujet). Ici, une valeur qui résiste devient `None`, la ligne reste dans le jeu de données : 88 679 lignes en entrée, 88 679 en sortie, aucune supprimée.
+
+**Les 4 anomalies (comptes exacts sur les 88 679 lignes de la Phase 1)**
+
+| # | Anomalie | Champ | Compte | Origine |
+|---|---|---|---|---|
+| 1 | valeur vide, aucune durée donnée | `duration_seconds` | 2 | témoin |
+| 2 | notation avec un backtick en suffixe (2\`, 8\`, 0.5\`) | `duration_seconds` | 3 | témoin |
+| 3 | lettre au milieu d'un nombre (`33q.200088`) | `latitude` | 1 | capteur |
+| 4 | heure `24:00` (hors plage 0-23) | `datetime` | 1 220 | témoin |
+
+**Détails**
+
+- **1 et 2** (`duration_seconds`) : sur les 5 lignes en défaut, `duration_hours_min` contient toujours la vraie durée en texte libre (ex. "eight seconds", "1/2 segundo") : le témoin a estimé une durée mais l'a mal formatée ou pas donnée en chiffres, rien à voir avec le capteur.
+- **3** (`latitude`) : `longitude` de la même ligne est propre (`-105.624152`), donc pas une erreur de saisie du témoin (il ne saisit pas de coordonnées). Coordonnées géocodées automatiquement à partir de la ville : anomalie côté calcul/capteur.
+- **4** (`datetime`) : 1 220 lignes, toutes avec `24:00` comme heure. Convention d'écriture humaine de minuit ("24h" plutôt que "00h"), donc côté témoin. Gros volume mais une seule cause : à corriger plus tard en `00:00` jour+1 si besoin, pas supprimé pour l'instant.
+
+Remarque à part : `longitude` et `date_posted` n'ont aucune valeur en défaut.

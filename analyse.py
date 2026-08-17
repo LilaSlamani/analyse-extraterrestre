@@ -7,6 +7,7 @@ le CSV s'il est absent, puis exécute chaque phase dans l'ordre.
 import csv
 import os
 import urllib.request
+from datetime import datetime
 
 # Le lien donné dans le sujet pointe vers un fichier qui n'existe plus sur
 # GitHub ("ufo-completegeocoded" sans tiret). Corrigé ici avec le vrai nom
@@ -75,6 +76,61 @@ def phase1_ouvrir_la_caisse(path):
     return lignes_chargees, lignes_de_cote
 
 
+# Champs à convertir en nombre, et champs à convertir en date (avec leur
+# format d'origine tel qu'écrit dans le fichier).
+CHAMPS_NUMERIQUES = ["duration_seconds", "latitude", "longitude"]
+CHAMPS_DATES = {"datetime": "%m/%d/%Y %H:%M", "date_posted": "%m/%d/%Y"}
+
+
+def phase2_rien_nest_du_bon_type(lignes):
+    """Convertit chaque champ dans son vrai type, sans supprimer de ligne.
+
+    On convertit valeur par valeur avec un try/except explicite, plutôt que
+    de laisser pandas deviner le type de chaque colonne : avec l'inférence
+    automatique, une seule valeur corrompue (ex. la latitude "33q.200088")
+    suffit à faire passer toute la colonne en texte, en silence. Ici, une
+    valeur qui résiste devient None : la ligne reste dans le jeu de
+    données, seul le champ fautif est marqué comme manquant.
+    """
+    anomalies = {champ: [] for champ in CHAMPS_NUMERIQUES + list(CHAMPS_DATES)}
+    enregistrements = []
+
+    for ligne in lignes:
+        d = dict(zip(COLUMNS, ligne))
+
+        for champ in CHAMPS_NUMERIQUES:
+            brut = d[champ]
+            try:
+                d[champ] = float(brut)
+            except ValueError:
+                anomalies[champ].append(brut)
+                d[champ] = None
+
+        for champ, format_date in CHAMPS_DATES.items():
+            brut = d[champ]
+            try:
+                d[champ] = datetime.strptime(brut, format_date)
+            except ValueError:
+                anomalies[champ].append(brut)
+                d[champ] = None
+
+        enregistrements.append(d)
+
+    print("\n=== Phase 2 : rien n'est du bon type ===")
+    print(
+        f"Lignes en entrée : {len(lignes)} -> lignes en sortie : "
+        f"{len(enregistrements)} (aucune supprimée)"
+    )
+    for champ, valeurs in anomalies.items():
+        print(
+            f"{champ:18s} : {len(valeurs)} valeur(s) résistée(s) "
+            f"à la conversion, ex: {valeurs[:4]}"
+        )
+
+    return enregistrements, anomalies
+
+
 if __name__ == "__main__":
     chemin = telecharger_si_absent()
     lignes_ok, lignes_ko = phase1_ouvrir_la_caisse(chemin)
+    enregistrements, anomalies_phase2 = phase2_rien_nest_du_bon_type(lignes_ok)
