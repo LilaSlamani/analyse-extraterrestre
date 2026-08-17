@@ -46,3 +46,18 @@ Ville/état/pays vides, `duration_seconds` à 0, latitude/longitude à 0 : ce ne
 - **4** (`datetime`) : 1 220 lignes, toutes avec `24:00` comme heure. Convention d'écriture humaine de minuit ("24h" plutôt que "00h"), donc côté témoin. Gros volume mais une seule cause : à corriger plus tard en `00:00` jour+1 si besoin, pas supprimé pour l'instant.
 
 Remarque à part : `longitude` et `date_posted` n'ont aucune valeur en défaut.
+
+## Phase 3 : le Conseil veut trier les canulars
+
+**Règle (une phrase)** : un relevé est marqué canular si son champ `comments` contient le mot "hoax" (insensible à la casse).
+
+**Résultat** : 802 relevés marqués canulars sur 88 679, soit 0,90 %.
+
+**D'où vient la règle** : les éditeurs du site (NUFORC) annotent leurs commentaires entre doubles parenthèses, ex. `((NUFORC Note: Possible hoax?? PD))` ou `((HOAX??))`. C'est cette convention qui porte le mot "hoax", pas les témoins.
+
+**Limites connues de la règle**
+
+- Rate les canulars que l'éditeur a identifiés sans écrire "hoax" (ex. "probablement un ballon", "lanterne chinoise") : faux négatifs invisibles à cette règle.
+- Attrape à tort les cas encore incertains : `((HOAX??))` avec un point d'interrogation veut dire "suspecté", pas confirmé, mais compte comme canular ici.
+
+Classe très déséquilibrée (0,90 % de positifs) : à garder en tête pour la Phase 4 (les métriques) et la Phase 6 (le piège de l'accuracy).

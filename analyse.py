@@ -130,7 +130,31 @@ def phase2_rien_nest_du_bon_type(lignes):
     return enregistrements, anomalies
 
 
+# Convention repérée dans les commentaires : les notes ajoutées par les
+# éditeurs du site (NUFORC) sont encadrées de doubles parenthèses, ex.
+# "((NUFORC Note: Possible hoax?? PD))" ou "((HOAX??))".
+MOT_CLE_CANULAR = "hoax"
+
+
+def phase3_trier_les_canulars(enregistrements):
+    """Fabrique une étiquette canular : absente du fichier, on la déduit
+    du champ comments (présence du mot-clé MOT_CLE_CANULAR).
+    """
+    for d in enregistrements:
+        d["canular"] = MOT_CLE_CANULAR in d["comments"].lower()
+
+    total = len(enregistrements)
+    n_canulars = sum(d["canular"] for d in enregistrements)
+
+    print("\n=== Phase 3 : le Conseil veut trier les canulars ===")
+    print(f'Règle : "{MOT_CLE_CANULAR}" présent dans comments (insensible à la casse)')
+    print(f"Canulars détectés : {n_canulars} / {total} ({100 * n_canulars / total:.2f} %)")
+
+    return enregistrements
+
+
 if __name__ == "__main__":
     chemin = telecharger_si_absent()
     lignes_ok, lignes_ko = phase1_ouvrir_la_caisse(chemin)
     enregistrements, anomalies_phase2 = phase2_rien_nest_du_bon_type(lignes_ok)
+    enregistrements = phase3_trier_les_canulars(enregistrements)
