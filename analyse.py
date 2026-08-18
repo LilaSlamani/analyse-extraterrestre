@@ -187,16 +187,20 @@ def construire_table(enregistrements):
 CHAMPS_NUMERIQUES_MODELE = ["duration_seconds", "latitude", "longitude"]
 
 
-def entrainer_et_evaluer(enregistrements, champs, titre, groups=None):
+def entrainer_et_evaluer(enregistrements, champs, titre, groups=None, masque_train=None):
     """Entraîne une régression logistique sur `champs`, évalue sur un test
-    jamais vu à l'entraînement. `groups`, si fourni, force une découpe par
-    groupe (GroupShuffleSplit) au lieu d'une découpe aléatoire i.i.d.
+    jamais vu à l'entraînement. `groups` force une découpe par groupe
+    (GroupShuffleSplit) ; `masque_train` (bool par ligne) force une découpe
+    donnée à la main (ex. temporelle). Les deux sont mutuellement exclusifs.
     """
     df = construire_table(enregistrements)
     X = df[champs]
     y = df["canular"]
 
-    if groups is None:
+    if masque_train is not None:
+        X_train, X_test = X[masque_train], X[~masque_train]
+        y_train, y_test = y[masque_train], y[~masque_train]
+    elif groups is None:
         X_train, X_test, y_train, y_test = train_test_split(
             X, y, test_size=0.2, random_state=42, stratify=y
         )
@@ -369,6 +373,34 @@ def phase7_plusieurs_temoins(enregistrements, champs, recall_avant, precision_av
     return modele, recall_apres, precision_apres, accuracy_apres, y_test
 
 
+def phase8_ordre_des_choses(enregistrements, champs, recall_avant, precision_avant):
+    # date_posted : quand le Bureau recoit le dossier, pas quand le temoin a
+    # vu la chose. C'est cette date qui ordonne les transmissions en
+    # production, pas la date du souvenir du temoin.
+    dates_triees = sorted(d["date_posted"] for d in enregistrements)
+    coupure = dates_triees[int(len(dates_triees) * 0.8)]
+    masque_train = pd.Series([d["date_posted"] < coupure for d in enregistrements])
+
+    n_train, n_test = int(masque_train.sum()), int((~masque_train).sum())
+    prop_train = sum(d["canular"] for d, m in zip(enregistrements, masque_train) if m) / n_train
+    prop_test = sum(d["canular"] for d, m in zip(enregistrements, masque_train) if not m) / n_test
+
+    print("\n=== Phase 8 : l'ordre des choses ===")
+    print(f"Coupure (date_posted) : {coupure.date()}")
+    print(f"Avant coupure : {n_train} lignes, {prop_train:.2%} de canulars")
+    print(f"Après coupure : {n_test} lignes, {prop_test:.2%} de canulars")
+
+    modele, recall_apres, precision_apres, accuracy_apres, y_test = entrainer_et_evaluer(
+        enregistrements, champs, "Phase 8 : réentraînement, découpe temporelle", masque_train=masque_train
+    )
+
+    print("\n--- Avant / après (vs Phase 7) ---")
+    print(f"Recall    : {recall_avant:.2%} -> {recall_apres:.2%}")
+    print(f"Precision : {precision_avant:.2%} -> {precision_apres:.2%}")
+
+    return modele, recall_apres, precision_apres, accuracy_apres, y_test
+
+
 if __name__ == "__main__":
     chemin = telecharger_si_absent()
     lignes_ok, lignes_ko = phase1_ouvrir_la_caisse(chemin)
@@ -383,4 +415,7 @@ if __name__ == "__main__":
     accuracy_stagiaire = phase6_modele_du_stagiaire(y_test_p5, accuracy_p5)
     modele_p7, recall_p7, precision_p7, accuracy_p7, y_test_p7 = phase7_plusieurs_temoins(
         enregistrements, champs_p5, recall_p5, precision_p5
+    )
+    modele_p8, recall_p8, precision_p8, accuracy_p8, y_test_p8 = phase8_ordre_des_choses(
+        enregistrements, champs_p5, recall_p7, precision_p7
     )

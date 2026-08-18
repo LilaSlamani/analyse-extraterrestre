@@ -123,3 +123,16 @@ Le plus gros événement (56 témoins la même nuit) est l'exemple donné par le
 **Commentaires dupliqués mot pour mot** : 251 textes concernant 612 lignes. En creusant, seuls 21 de ces groupes partagent aussi la date/ville/état (donc déjà couverts par la règle ci-dessus) ; les 230 autres sont des phrases courtes et génériques réutilisées sur des dates/villes sans rapport ("Falling bright light", etc.), pas des doublons d'un même événement. Décision : ne pas s'en servir pour regrouper, ça ajouterait du bruit plus que du signal.
 
 **Nouvelle découpe** : `GroupShuffleSplit` sur la clé événement, tous les témoins d'une même nuit du même côté. L'écart avant/après est réel mais modeste : la fuite d'événements pesait moins que celle de `comments` (Phase 5).
+
+## Phase 8 : l'ordre des choses
+
+**Colonne de coupure : `date_posted`**, pas `datetime`. En production le système reçoit des dossiers au fil de leur arrivée au Bureau, pas au fil de la date du souvenir du témoin (des signalements de 1974 arrivent parfois en 2012). C'est `date_posted` qui reflète l'ordre réel de traitement.
+
+| | Lignes | Proportion de canulars |
+|---|---|---|
+| Avant le 2012-05-13 (apprentissage) | 70 410 | 0,94 % |
+| À partir du 2012-05-13 (test) | 18 269 | 0,77 % |
+
+Recall/precision après : **54,29 % / 1,00 %** (vs 58,78 % / 1,01 % en Phase 7).
+
+**Les deux proportions ne sont pas égales** (0,94 % vs 0,77 %). Les canulars ne sont pas répartis uniformément dans le temps : soit le rythme des signalements bidons a changé (effet mode/médiatique), soit les éditeurs NUFORC ont été plus ou moins stricts selon les années sur l'usage du mot "hoax". Dans les deux cas, la découpe temporelle est plus dure pour le modèle que la découpe aléatoire, ce qui est cohérent : en production, le futur ne ressemble jamais exactement au passé sur lequel on a appris.
