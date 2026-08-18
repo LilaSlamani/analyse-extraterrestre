@@ -182,29 +182,38 @@ def construire_table(enregistrements):
     return df
 
 
-def phase4_premier_verdict(enregistrements):
-    """Entraîne un classifieur canular / pas canular.
+CHAMPS_NUMERIQUES_MODELE = ["duration_seconds", "latitude", "longitude"]
 
-    class_weight="balanced" compense le déséquilibre trouvé en Phase 3
-    (0.9% de canulars) : sans ça, le modèle a tendance à imiter le
-    stagiaire de la Phase 6 et ne rien signaler du tout.
+
+def entrainer_et_evaluer(enregistrements, champs, titre):
+    """Entraîne une régression logistique sur les `champs` donnés et rend
+    recall/precision calculés sur un jeu de test jamais vu à l'entraînement.
+
+    Fonction générique : réutilisée telle quelle en Phase 5 avec un sous-
+    ensemble de colonnes, pour comparer avant/après sur un pied d'égalité
+    (même split, même seed).
     """
     df = construire_table(enregistrements)
-    X = df[CHAMPS_MODELE]
+    X = df[champs]
     y = df["canular"]
 
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=0.2, random_state=42, stratify=y
     )
 
-    pretraitement = ColumnTransformer([
-        ("texte", TfidfVectorizer(max_features=2000), "comments"),
-        ("forme", OneHotEncoder(handle_unknown="ignore"), ["shape"]),
-        ("nombres", "passthrough", ["duration_seconds", "latitude", "longitude"]),
-    ])
+    # On n'ajoute un transformateur que pour les champs realement presents,
+    # pour que la Phase 5 puisse rappeler cette fonction avec moins de colonnes.
+    transformateurs = []
+    if "comments" in champs:
+        transformateurs.append(("texte", TfidfVectorizer(max_features=2000), "comments"))
+    if "shape" in champs:
+        transformateurs.append(("forme", OneHotEncoder(handle_unknown="ignore"), ["shape"]))
+    numeriques_presents = [c for c in CHAMPS_NUMERIQUES_MODELE if c in champs]
+    if numeriques_presents:
+        transformateurs.append(("nombres", "passthrough", numeriques_presents))
 
     modele = Pipeline([
-        ("pretraitement", pretraitement),
+        ("pretraitement", ColumnTransformer(transformateurs)),
         ("classifieur", LogisticRegression(max_iter=3000, class_weight="balanced")),
     ])
 
@@ -214,12 +223,78 @@ def phase4_premier_verdict(enregistrements):
     recall = recall_score(y_test, y_pred)
     precision = precision_score(y_test, y_pred, zero_division=0)
 
-    print("\n=== Phase 4 : le premier verdict ===")
+    print(f"\n=== {titre} ===")
+    print(f"Champs utilisés : {champs}")
     print(f"Entraînement : {len(X_train)} lignes, test (jamais vu à l'entraînement) : {len(X_test)} lignes")
     print(f"Recall    : {recall:.2%} (sur 100 canulars réels, combien sont attrapés)")
     print(f"Precision : {precision:.2%} (sur 100 signalements marqués, combien le sont vraiment)")
 
-    return modele, (X_test, y_test), (recall, precision)
+    return modele, recall, precision
+
+
+# Pour chaque champ utilisé par le modèle : qui l'écrit, à quel moment, et
+# est-ce que cette personne connaissait déjà le verdict canular. Colonne clé :
+# la dernière. "comments" y répond oui à cause de la note d'éditeur ajoutée
+# après coup (voir Phase 3) : c'est elle qui doit sortir du modèle.
+TABLE_FUITE = [
+    {
+        "colonne": "shape",
+        "qui_ecrit": "témoin",
+        "a_quel_moment": "au moment du signalement",
+        "connaissait_verdict": False,
+    },
+    {
+        "colonne": "duration_seconds",
+        "qui_ecrit": "témoin",
+        "a_quel_moment": "au moment du signalement",
+        "connaissait_verdict": False,
+    },
+    {
+        "colonne": "latitude",
+        "qui_ecrit": "géocodage automatique (capteur)",
+        "a_quel_moment": "traitement, peu après le signalement",
+        "connaissait_verdict": False,
+    },
+    {
+        "colonne": "longitude",
+        "qui_ecrit": "géocodage automatique (capteur)",
+        "a_quel_moment": "traitement, peu après le signalement",
+        "connaissait_verdict": False,
+    },
+    {
+        "colonne": "comments",
+        "qui_ecrit": "témoin, puis éditeur NUFORC (note ajoutée)",
+        "a_quel_moment": "signalement, puis relecture ultérieure",
+        "connaissait_verdict": True,
+    },
+]
+
+
+def phase5_fuite_de_donnee(enregistrements, recall_avant, precision_avant):
+    """Retire les colonnes dont l'auteur connaissait déjà le verdict, puis
+    réentraîne et compare aux métriques de la Phase 4.
+    """
+    print("\n=== Phase 5 : le Conseil ne vous croit pas ===")
+    for ligne in TABLE_FUITE:
+        connaissait = "oui" if ligne["connaissait_verdict"] else "non"
+        print(
+            f"{ligne['colonne']:18s} | {ligne['qui_ecrit']:45s} | "
+            f"{ligne['a_quel_moment']:38s} | connaissait déjà : {connaissait}"
+        )
+
+    champs_fuite = [l["colonne"] for l in TABLE_FUITE if l["connaissait_verdict"]]
+    champs_propres = [c for c in CHAMPS_MODELE if c not in champs_fuite]
+    print(f"\nColonne(s) retirée(s) car fuite : {champs_fuite}")
+
+    _, recall_apres, precision_apres = entrainer_et_evaluer(
+        enregistrements, champs_propres, "Phase 5 : réentraînement sans les colonnes qui fuient"
+    )
+
+    print("\n--- Avant / après ---")
+    print(f"Recall    : {recall_avant:.2%} -> {recall_apres:.2%}")
+    print(f"Precision : {precision_avant:.2%} -> {precision_apres:.2%}")
+
+    return champs_propres, recall_apres, precision_apres
 
 
 if __name__ == "__main__":
@@ -227,4 +302,9 @@ if __name__ == "__main__":
     lignes_ok, lignes_ko = phase1_ouvrir_la_caisse(chemin)
     enregistrements, anomalies_phase2 = phase2_rien_nest_du_bon_type(lignes_ok)
     enregistrements = phase3_trier_les_canulars(enregistrements)
-    modele, (X_test, y_test), (recall_p4, precision_p4) = phase4_premier_verdict(enregistrements)
+    modele, recall_p4, precision_p4 = entrainer_et_evaluer(
+        enregistrements, CHAMPS_MODELE, "Phase 4 : le premier verdict"
+    )
+    champs_p5, recall_p5, precision_p5 = phase5_fuite_de_donnee(
+        enregistrements, recall_p4, precision_p4
+    )

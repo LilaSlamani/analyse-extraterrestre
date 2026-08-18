@@ -75,3 +75,26 @@ Classe très déséquilibrée (0,90 % de positifs) : à garder en tête pour la 
 | 99,38 % | 100,00 % |
 
 **À noter** : ces scores sont suspects tellement ils sont hauts, et `scikit-learn` le confirme à sa façon : le solveur n'arrive même pas à converger (`ConvergenceWarning`), signe que les deux classes sont quasiment parfaitement séparables. Ça sent la fuite de donnée plutôt qu'un excellent modèle. Vu en Phase 5.
+
+## Phase 5 : le Conseil ne vous croit pas
+
+**Tableau de fuite** (une ligne par champ utilisé en Phase 4)
+
+| Colonne | Qui écrit | À quel moment | Connaissait déjà le verdict |
+|---|---|---|---|
+| `shape` | témoin | au moment du signalement | non |
+| `duration_seconds` | témoin | au moment du signalement | non |
+| `latitude` | géocodage automatique | traitement, peu après | non |
+| `longitude` | géocodage automatique | traitement, peu après | non |
+| `comments` | témoin, puis éditeur NUFORC (note ajoutée) | signalement, puis relecture ultérieure | **oui** |
+
+`comments` sort du modèle : c'est le seul champ où la case 4 répond oui, et c'est exactement le champ d'où vient le mot-clé de la Phase 3.
+
+**Avant / après (même split, même seed)**
+
+| | Recall | Precision |
+|---|---|---|
+| Avant (avec `comments`) | 99,38 % | 100,00 % |
+| Après (sans `comments`) | 63,12 % | 1,11 % |
+
+**Pourquoi l'écart** : le chiffre "avant" n'avait pas le droit d'exister, le modèle lisait le mot "hoax" écrit par l'éditeur, pas un signe précurseur du canular. Sans `comments`, il ne reste que forme/durée/position, trois champs à peine corrélés avec l'étiquette : pour rattraper 63 % des vrais canulars, `class_weight="balanced"` force le modèle à signaler très large, d'où une precision proche de 1 %, à peine mieux que le hasard vu que les canulars ne pèsent que 0,9 % des lignes.
