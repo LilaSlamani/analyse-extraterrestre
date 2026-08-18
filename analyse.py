@@ -168,6 +168,9 @@ def phase3_trier_les_canulars(enregistrements):
 # la Phase 5 montrera que c'est justement ce champ qui pose problème.
 CHAMPS_MODELE = ["shape", "duration_seconds", "latitude", "longitude", "comments"]
 
+# Les 3 colonnes les plus trouées (Phase 9).
+CHAMPS_TROUES_P9 = ["country", "state", "duration_hours_min"]
+
 
 def construire_table(enregistrements):
     """Passe de la liste de dicts à un DataFrame exploitable par scikit-learn.
@@ -181,10 +184,13 @@ def construire_table(enregistrements):
         df[champ] = df[champ].fillna(df[champ].median())
     df["shape"] = df["shape"].fillna("")
     df["comments"] = df["comments"].fillna("")
+    for champ in CHAMPS_TROUES_P9:
+        df[f"{champ}_manquant"] = df[champ].str.strip() == ""
     return df
 
 
-CHAMPS_NUMERIQUES_MODELE = ["duration_seconds", "latitude", "longitude"]
+CHAMPS_TEXTE = ["comments"]
+CHAMPS_CATEGORIELS = ["shape"]
 
 
 def entrainer_et_evaluer(enregistrements, champs, titre, groups=None, masque_train=None):
@@ -210,16 +216,14 @@ def entrainer_et_evaluer(enregistrements, champs, titre, groups=None, masque_tra
         X_train, X_test = X.iloc[idx_train], X.iloc[idx_test]
         y_train, y_test = y.iloc[idx_train], y.iloc[idx_test]
 
-    # Un transformateur par champ réellement présent : Phase 5+ rappelle
-    # cette fonction avec des sous-ensembles de colonnes différents.
     transformateurs = []
     if "comments" in champs:
         transformateurs.append(("texte", TfidfVectorizer(max_features=2000), "comments"))
     if "shape" in champs:
         transformateurs.append(("forme", OneHotEncoder(handle_unknown="ignore"), ["shape"]))
-    numeriques_presents = [c for c in CHAMPS_NUMERIQUES_MODELE if c in champs]
-    if numeriques_presents:
-        transformateurs.append(("nombres", "passthrough", numeriques_presents))
+    reste = [c for c in champs if c not in CHAMPS_TEXTE + CHAMPS_CATEGORIELS]
+    if reste:
+        transformateurs.append(("nombres", "passthrough", reste))
 
     modele = Pipeline([
         ("pretraitement", ColumnTransformer(transformateurs)),
@@ -373,13 +377,18 @@ def phase7_plusieurs_temoins(enregistrements, champs, recall_avant, precision_av
     return modele, recall_apres, precision_apres, accuracy_apres, y_test
 
 
-def phase8_ordre_des_choses(enregistrements, champs, recall_avant, precision_avant):
+def masque_decoupe_temporelle(enregistrements):
     # date_posted : quand le Bureau recoit le dossier, pas quand le temoin a
     # vu la chose. C'est cette date qui ordonne les transmissions en
     # production, pas la date du souvenir du temoin.
     dates_triees = sorted(d["date_posted"] for d in enregistrements)
     coupure = dates_triees[int(len(dates_triees) * 0.8)]
     masque_train = pd.Series([d["date_posted"] < coupure for d in enregistrements])
+    return coupure, masque_train
+
+
+def phase8_ordre_des_choses(enregistrements, champs, recall_avant, precision_avant):
+    coupure, masque_train = masque_decoupe_temporelle(enregistrements)
 
     n_train, n_test = int(masque_train.sum()), int((~masque_train).sum())
     prop_train = sum(d["canular"] for d, m in zip(enregistrements, masque_train) if m) / n_train
@@ -401,6 +410,31 @@ def phase8_ordre_des_choses(enregistrements, champs, recall_avant, precision_ava
     return modele, recall_apres, precision_apres, accuracy_apres, y_test
 
 
+def phase9_cases_vides(enregistrements, champs, recall_avant, precision_avant):
+    print("\n=== Phase 9 : les cases vides ===")
+    for col in CHAMPS_TROUES_P9:
+        troue = [d for d in enregistrements if not d[col].strip()]
+        plein = [d for d in enregistrements if d[col].strip()]
+        p_troue = sum(d["canular"] for d in troue) / len(troue)
+        p_plein = sum(d["canular"] for d in plein) / len(plein)
+        print(
+            f"{col:20s} troué : {len(troue):6d} lignes ({p_troue:.2%} canulars) | "
+            f"rempli : {len(plein):6d} lignes ({p_plein:.2%} canulars)"
+        )
+
+    champs_p9 = champs + [f"{c}_manquant" for c in CHAMPS_TROUES_P9]
+    _, masque_train = masque_decoupe_temporelle(enregistrements)
+    modele, recall_apres, precision_apres, accuracy_apres, y_test = entrainer_et_evaluer(
+        enregistrements, champs_p9, "Phase 9 : réentraînement avec indicateurs de trou", masque_train=masque_train
+    )
+
+    print("\n--- Avant / après ---")
+    print(f"Recall    : {recall_avant:.2%} -> {recall_apres:.2%}")
+    print(f"Precision : {precision_avant:.2%} -> {precision_apres:.2%}")
+
+    return modele, champs_p9, recall_apres, precision_apres, accuracy_apres, y_test
+
+
 if __name__ == "__main__":
     chemin = telecharger_si_absent()
     lignes_ok, lignes_ko = phase1_ouvrir_la_caisse(chemin)
@@ -419,3 +453,6 @@ if __name__ == "__main__":
     modele_p8, recall_p8, precision_p8, accuracy_p8, y_test_p8 = phase8_ordre_des_choses(
         enregistrements, champs_p5, recall_p7, precision_p7
     )
+    (
+        modele_p9, champs_p9, recall_p9, precision_p9, accuracy_p9, y_test_p9,
+    ) = phase9_cases_vides(enregistrements, champs_p5, recall_p8, precision_p8)

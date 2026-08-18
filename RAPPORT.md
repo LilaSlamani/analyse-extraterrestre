@@ -136,3 +136,19 @@ Le plus gros événement (56 témoins la même nuit) est l'exemple donné par le
 Recall/precision après : **54,29 % / 1,00 %** (vs 58,78 % / 1,01 % en Phase 7).
 
 **Les deux proportions ne sont pas égales** (0,94 % vs 0,77 %). Les canulars ne sont pas répartis uniformément dans le temps : soit le rythme des signalements bidons a changé (effet mode/médiatique), soit les éditeurs NUFORC ont été plus ou moins stricts selon les années sur l'usage du mot "hoax". Dans les deux cas, la découpe temporelle est plus dure pour le modèle que la découpe aléatoire, ce qui est cohérent : en production, le futur ne ressemble jamais exactement au passé sur lequel on a appris.
+
+## Phase 9 : les cases vides
+
+**Les 3 colonnes les plus trouées**
+
+| Colonne | Troué : n / % canulars | Rempli : n / % canulars |
+|---|---|---|
+| `country` | 12 365 / 1,16 % | 76 314 / 0,86 % |
+| `state` | 7 409 / 1,30 % | 81 270 / 0,87 % |
+| `duration_hours_min` | 3 017 / 2,35 % | 85 662 / 0,85 % |
+
+Le trou n'est pas neutre : dans les trois cas, un relevé troué a une chance de canular 1,5 à presque 3 fois plus élevée qu'un relevé complet.
+
+**Traitement retenu** : pas de remplissage par la valeur la plus fréquente (ça aurait dilué le signal qu'on vient de mesurer, exactement l'erreur que le stagiaire proposait). À la place, un indicateur booléen par colonne (`country_manquant`, `state_manquant`, `duration_hours_min_manquant`), ajouté comme feature. La case reste vide, mais son vide devient visible du modèle au lieu d'être maquillé.
+
+Recall/precision après : 52,86 % / 1,20 % (vs 54,29 % / 1,00 % en Phase 8) : la precision progresse un peu, ces trois indicateurs apportent un vrai signal.
