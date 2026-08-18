@@ -107,3 +107,19 @@ Classe très déséquilibrée (0,90 % de positifs) : à garder en tête pour la 
 Le stagiaire "gagne" sur l'accuracy. Logique : les canulars ne sont que 0,9 % du test, répondre toujours non coûte quasiment rien.
 
 **Métrique présentée au Conseil : le recall.** Le stagiaire attrape 0 % des vrais canulars, quoi qu'il arrive : c'est justement le problème qu'on nous a demandé de résoudre. Notre modèle en attrape 63 %. L'accuracy du stagiaire est haute uniquement parce qu'elle mesure la mauvaise chose : bien répondre sur les 99,1 % de cas faciles ne dit rien sur la seule question qui intéresse le Bureau. Le fait que notre accuracy soit même plus basse que celle du stagiaire est la meilleure preuve que ce chiffre-là ne prouve rien.
+
+## Phase 7 : plusieurs témoins, un seul événement
+
+**Règle pour reconnaître un même événement** : même jour (date de `datetime`), même `city`, même `state`.
+
+**Les 4 nombres**
+
+| Événements avec >1 témoin | Témoins du plus gros | Relevés à cheval (découpe Phase 5) | Recall / Precision avant → après |
+|---|---|---|---|
+| 2 433 | 56 | 2 089 | 63,12 % → 58,78 % / 1,11 % → 1,01 % |
+
+Le plus gros événement (56 témoins la même nuit) est l'exemple donné par le Conseil : Tinley Park, 31 octobre 2004.
+
+**Commentaires dupliqués mot pour mot** : 251 textes concernant 612 lignes. En creusant, seuls 21 de ces groupes partagent aussi la date/ville/état (donc déjà couverts par la règle ci-dessus) ; les 230 autres sont des phrases courtes et génériques réutilisées sur des dates/villes sans rapport ("Falling bright light", etc.), pas des doublons d'un même événement. Décision : ne pas s'en servir pour regrouper, ça ajouterait du bruit plus que du signal.
+
+**Nouvelle découpe** : `GroupShuffleSplit` sur la clé événement, tous les témoins d'une même nuit du même côté. L'écart avant/après est réel mais modeste : la fuite d'événements pesait moins que celle de `comments` (Phase 5).

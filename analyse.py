@@ -7,6 +7,7 @@ le CSV s'il est absent, puis exécute chaque phase dans l'ordre.
 import csv
 import os
 import urllib.request
+from collections import Counter, defaultdict
 from datetime import datetime
 
 import pandas as pd
@@ -14,7 +15,7 @@ from sklearn.compose import ColumnTransformer
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, precision_score, recall_score
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import GroupShuffleSplit, train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
@@ -117,6 +118,7 @@ def phase2_rien_nest_du_bon_type(lignes):
 
         for champ, format_date in CHAMPS_DATES.items():
             brut = d[champ]
+            d[f"{champ}_brut"] = brut
             try:
                 d[champ] = datetime.strptime(brut, format_date)
             except ValueError:
@@ -185,24 +187,27 @@ def construire_table(enregistrements):
 CHAMPS_NUMERIQUES_MODELE = ["duration_seconds", "latitude", "longitude"]
 
 
-def entrainer_et_evaluer(enregistrements, champs, titre):
-    """Entraîne une régression logistique sur les `champs` donnés et rend
-    recall/precision calculés sur un jeu de test jamais vu à l'entraînement.
-
-    Fonction générique : réutilisée telle quelle en Phase 5 avec un sous-
-    ensemble de colonnes, pour comparer avant/après sur un pied d'égalité
-    (même split, même seed).
+def entrainer_et_evaluer(enregistrements, champs, titre, groups=None):
+    """Entraîne une régression logistique sur `champs`, évalue sur un test
+    jamais vu à l'entraînement. `groups`, si fourni, force une découpe par
+    groupe (GroupShuffleSplit) au lieu d'une découpe aléatoire i.i.d.
     """
     df = construire_table(enregistrements)
     X = df[champs]
     y = df["canular"]
 
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.2, random_state=42, stratify=y
-    )
+    if groups is None:
+        X_train, X_test, y_train, y_test = train_test_split(
+            X, y, test_size=0.2, random_state=42, stratify=y
+        )
+    else:
+        decoupeur = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
+        idx_train, idx_test = next(decoupeur.split(X, y, groups=groups))
+        X_train, X_test = X.iloc[idx_train], X.iloc[idx_test]
+        y_train, y_test = y.iloc[idx_train], y.iloc[idx_test]
 
-    # On n'ajoute un transformateur que pour les champs réellement présents,
-    # pour que la Phase 5 puisse rappeler cette fonction avec moins de colonnes.
+    # Un transformateur par champ réellement présent : Phase 5+ rappelle
+    # cette fonction avec des sous-ensembles de colonnes différents.
     transformateurs = []
     if "comments" in champs:
         transformateurs.append(("texte", TfidfVectorizer(max_features=2000), "comments"))
@@ -312,6 +317,58 @@ def phase6_modele_du_stagiaire(y_test, accuracy_modele):
     return accuracy_stagiaire
 
 
+def cle_evenement(d):
+    """Un même événement : même jour, même ville, même état."""
+    return (d["datetime_brut"].split(" ")[0], d["city"], d["state"])
+
+
+def decoupe_aleatoire_indices(enregistrements):
+    df = construire_table(enregistrements)
+    idx_train, idx_test = train_test_split(
+        df.index, test_size=0.2, random_state=42, stratify=df["canular"]
+    )
+    return set(idx_train), set(idx_test)
+
+
+def phase7_plusieurs_temoins(enregistrements, champs, recall_avant, precision_avant):
+    groupes = defaultdict(list)
+    for i, d in enumerate(enregistrements):
+        groupes[cle_evenement(d)].append(i)
+    multi = [idxs for idxs in groupes.values() if len(idxs) > 1]
+    plus_gros = max(len(idxs) for idxs in multi)
+
+    train_idx, test_idx = decoupe_aleatoire_indices(enregistrements)
+    a_cheval = sum(
+        len(idxs) for idxs in multi
+        if (set(idxs) & train_idx) and (set(idxs) & test_idx)
+    )
+
+    compte_comments = Counter(d["comments"] for d in enregistrements if d["comments"].strip())
+    doublons_exacts = {k: v for k, v in compte_comments.items() if v > 1}
+
+    print("\n=== Phase 7 : plusieurs témoins, un seul événement ===")
+    print(f"Événements avec plusieurs témoins : {len(multi)}")
+    print(f"Témoins du plus gros événement     : {plus_gros}")
+    print(f"Relevés à cheval sur les deux côtés (découpe Phase 5) : {a_cheval}")
+    print(
+        f"Commentaires dupliqués mot pour mot : {len(doublons_exacts)} textes, "
+        f"{sum(doublons_exacts.values())} lignes concernées"
+    )
+
+    # groupes en chaines : GroupShuffleSplit convertit une liste de tuples
+    # en tableau 2D et casse les indices, il lui faut une valeur par ligne.
+    groupes_id = ["|".join(cle_evenement(d)) for d in enregistrements]
+    modele, recall_apres, precision_apres, accuracy_apres, y_test = entrainer_et_evaluer(
+        enregistrements, champs, "Phase 7 : réentraînement, découpe par événement", groups=groupes_id
+    )
+
+    print("\n--- Avant / après ---")
+    print(f"Recall    : {recall_avant:.2%} -> {recall_apres:.2%}")
+    print(f"Precision : {precision_avant:.2%} -> {precision_apres:.2%}")
+
+    return modele, recall_apres, precision_apres, accuracy_apres, y_test
+
+
 if __name__ == "__main__":
     chemin = telecharger_si_absent()
     lignes_ok, lignes_ko = phase1_ouvrir_la_caisse(chemin)
@@ -324,3 +381,6 @@ if __name__ == "__main__":
         modele_p5, champs_p5, recall_p5, precision_p5, accuracy_p5, y_test_p5,
     ) = phase5_fuite_de_donnee(enregistrements, recall_p4, precision_p4)
     accuracy_stagiaire = phase6_modele_du_stagiaire(y_test_p5, accuracy_p5)
+    modele_p7, recall_p7, precision_p7, accuracy_p7, y_test_p7 = phase7_plusieurs_temoins(
+        enregistrements, champs_p5, recall_p5, precision_p5
+    )
