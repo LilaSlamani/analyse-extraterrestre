@@ -164,3 +164,17 @@ Recall/precision après : 51,43 % / 1,15 % (vs 54,29 % / 1,00 % en Phase 8) : la
 **Démonstration** : un relevé inventé à la main (`shape="triangle"`, `duration_seconds=120`, coordonnées de Tinley Park, un commentaire, aucun trou) passe par `modele.predict(...)` en un seul appel et ressort avec une prédiction ("canular"). Aucune étape retapée à la main.
 
 Recall/precision après correction : **51,43 % / 1,15 %** (identique à la Phase 9 ci-dessus, cf. explication).
+
+## Phase 11 : combien de temps ça a duré
+
+**Méthode** : garder `duration_seconds` quand elle est renseignée et non nulle ; sinon parser `duration_hours_min` (nombres + unité en anglais, plages moyennées) ; sinon 0 si `duration_seconds` valait explicitement 0. Exception : si `duration_hours_min` mentionne "year"/"month", la valeur est jugée peu fiable (récit d'un phénomène récurrent, pas d'une observation) et écartée.
+
+| Toujours inutilisable | Contradictions (secondes à 0/absente, texte clair) | Durée médiane | > 1 jour |
+|---|---|---|---|
+| 63 | 12 | 120 s | 158 |
+
+**3 durées les plus longues** (`duration_seconds` brute) : 97 836 000 s ("31 years"), 82 800 000 s ("23000hrs", relevé marqué canular), 66 276 000 s ("21 years"). Ce sont des récits de phénomènes récurrents sur plusieurs années, pas la durée d'une observation : écartées du calcul (règle "year"/"month" ci-dessus). La médiane à 120 s, cohérente avec une observation de quelques minutes, confirme que la décision tient.
+
+**Exemple de contradiction** : `duration_seconds=0.0` mais `duration_hours_min="several hours"` → durée retenue 14 400 s.
+
+Recall/precision avec `duree_utilisable` à la place de `duration_seconds` : **52,86 % / 1,12 %** (vs 51,43 % / 1,15 % en Phase 10).

@@ -6,6 +6,7 @@ le CSV s'il est absent, puis exécute chaque phase dans l'ordre.
 
 import csv
 import os
+import re
 import urllib.request
 from collections import Counter, defaultdict
 from datetime import datetime
@@ -473,6 +474,91 @@ def phase10_chaine_de_traitement(enregistrements, champs):
     return modele, recall_apres, precision_apres, accuracy_apres, y_test
 
 
+UNITE_VERS_SECONDES = [("sec", 1), ("min", 60), ("hr", 3600), ("hour", 3600), ("day", 86400)]
+MOTS_NOMBRES = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "half": 0.5, "couple": 2, "few": 3, "several": 4}
+
+
+def parser_duree_texte(texte):
+    t = texte.strip().lower()
+    if not t:
+        return None
+
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(?:-|to)\s*(\d+(?:\.\d+)?)\s*([a-z]+)", t)
+    if m:
+        nombre, unite = (float(m.group(1)) + float(m.group(2))) / 2, m.group(3)
+    else:
+        m = re.search(r"(\d+(?:\.\d+)?)\s*([a-z]+)", t)
+        if m:
+            nombre, unite = float(m.group(1)), m.group(2)
+        else:
+            m = re.search(r"\b(a|an|one|two|three|half|couple|few|several)\b\s*([a-z]+)", t)
+            if not m:
+                return None
+            nombre, unite = MOTS_NOMBRES[m.group(1)], m.group(2)
+
+    for prefixe, secondes in UNITE_VERS_SECONDES:
+        if unite.startswith(prefixe):
+            return nombre * secondes
+    return None
+
+
+def calculer_duree_utilisable(d):
+    # "23000hrs", "31 years" etc : duree d'un phenomene recurrent racontee
+    # par le temoin, pas la duree d'une observation. Pas fiable, on ecarte.
+    texte = d["duration_hours_min"].strip().lower()
+    if "year" in texte or "month" in texte:
+        return None
+
+    ds = d["duration_seconds"]
+    if ds not in (None, 0):
+        return ds
+
+    dtxt = parser_duree_texte(d["duration_hours_min"])
+    if dtxt:
+        return dtxt
+
+    return 0.0 if ds == 0 else None
+
+
+def phase11_combien_de_temps(enregistrements, champs):
+    for d in enregistrements:
+        d["duree_utilisable"] = calculer_duree_utilisable(d)
+
+    inutilisables = sum(1 for d in enregistrements if d["duree_utilisable"] is None)
+    contradictions = [
+        d for d in enregistrements
+        if d["duration_seconds"] in (None, 0) and (d["duree_utilisable"] or 0) > 0
+    ]
+    durees = pd.Series([d["duree_utilisable"] for d in enregistrements if d["duree_utilisable"] is not None])
+    plus_dun_jour = int((durees > 86400).sum())
+
+    print("\n=== Phase 11 : combien de temps ça a duré ===")
+    print(f"Toujours inutilisable après traitement : {inutilisables}")
+    print(f"Colonnes en contradiction (secondes à 0/absente, texte clair) : {len(contradictions)}")
+    print(f"Durée médiane : {durees.median():.0f} s")
+    print(f"Relevés annonçant plus d'une journée : {plus_dun_jour}")
+
+    top3 = sorted(enregistrements, key=lambda d: d["duration_seconds"] or 0, reverse=True)[:3]
+    print("\nTop 3 duration_seconds brute :")
+    for d in top3:
+        print(f"  {d['duration_seconds']:.0f} s | duration_hours_min={d['duration_hours_min']!r}")
+
+    exemple = contradictions[0]
+    print("\nExemple de contradiction :")
+    print(
+        f"  duration_seconds={exemple['duration_seconds']} vs "
+        f"duration_hours_min={exemple['duration_hours_min']!r} -> retenu {exemple['duree_utilisable']} s"
+    )
+
+    champs_p11 = ["duree_utilisable" if c == "duration_seconds" else c for c in champs]
+    _, masque_train = masque_decoupe_temporelle(enregistrements)
+    modele, recall_apres, precision_apres, accuracy_apres, y_test = entrainer_et_evaluer(
+        enregistrements, champs_p11, "Phase 11 : réentraînement, durée reconstruite", masque_train=masque_train
+    )
+
+    return modele, champs_p11, recall_apres, precision_apres, accuracy_apres, y_test
+
+
 if __name__ == "__main__":
     chemin = telecharger_si_absent()
     lignes_ok, lignes_ko = phase1_ouvrir_la_caisse(chemin)
@@ -497,3 +583,6 @@ if __name__ == "__main__":
     modele_p10, recall_p10, precision_p10, accuracy_p10, y_test_p10 = phase10_chaine_de_traitement(
         enregistrements, champs_p9
     )
+    (
+        modele_p11, champs_p11, recall_p11, precision_p11, accuracy_p11, y_test_p11,
+    ) = phase11_combien_de_temps(enregistrements, champs_p9)
