@@ -638,6 +638,47 @@ def phase12_ville_et_heure(enregistrements, champs, modele_avant):
     return modele, champs_p12, recall_apres, precision_apres, accuracy_apres, y_test
 
 
+def obtenir_test_temporel(enregistrements, champs):
+    """X_test/y_test de la découpe temporelle (Phase 8), sans réentraîner."""
+    _, masque_train = masque_decoupe_temporelle(enregistrements)
+    df = construire_table(enregistrements)
+    return df[champs][~masque_train], df["canular"][~masque_train]
+
+
+COUT_FAUX_NEGATIF = 30  # canular manque
+COUT_FAUX_POSITIF = 2  # relevé honnête marqué canular
+
+
+def facture(y_vrai, y_pred):
+    y_vrai = np.asarray(y_vrai)
+    y_pred = np.asarray(y_pred)
+    faux_negatifs = int((y_vrai & ~y_pred).sum())
+    faux_positifs = int((~y_vrai & y_pred).sum())
+    return faux_negatifs * COUT_FAUX_NEGATIF + faux_positifs * COUT_FAUX_POSITIF
+
+
+def phase13_facture_du_bureau(enregistrements, champs, modele):
+    X_test, y_test = obtenir_test_temporel(enregistrements, champs)
+    probas = modele.predict_proba(X_test)[:, 1]
+    y_vrai = y_test.to_numpy()
+
+    seuils = np.arange(0.01, 1.0, 0.01)
+    factures = [facture(y_vrai, probas >= s) for s in seuils]
+    i_min = int(np.argmin(factures))
+    seuil_retenu, facture_retenue = round(float(seuils[i_min]), 2), factures[i_min]
+    facture_05 = facture(y_vrai, probas >= 0.5)
+
+    print("\n=== Phase 13 : la facture du Bureau ===")
+    print("Facture par frontière (échantillon) :")
+    for s in [0.05, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90]:
+        print(f"  {s:.2f} -> {facture(y_vrai, probas >= s)} crédits")
+    print(f"Frontière retenue : {seuil_retenu:.2f} -> {facture_retenue} crédits")
+    print(f"Frontière à 0.5   : {facture_05} crédits")
+    print(f"Écart : {facture_05 - facture_retenue} crédits")
+
+    return seuil_retenu, facture_05, facture_retenue
+
+
 if __name__ == "__main__":
     chemin = telecharger_si_absent()
     lignes_ok, lignes_ko = phase1_ouvrir_la_caisse(chemin)
@@ -668,3 +709,6 @@ if __name__ == "__main__":
     (
         modele_p12, champs_p12, recall_p12, precision_p12, accuracy_p12, y_test_p12,
     ) = phase12_ville_et_heure(enregistrements, champs_p11, modele_p11)
+    seuil_p13, facture_05_p13, facture_p13 = phase13_facture_du_bureau(
+        enregistrements, champs_p12, modele_p12
+    )

@@ -205,3 +205,24 @@ Recall/precision : **53,57 % / 1,30 %** (vs 52,86 % / 1,12 % en Phase 11).
 *Chiffres de la Phase 9 corrigés a posteriori par le correctif de la Phase 10, voir cette section.
 
 Le fil : chaque phase corrige une façon différente de tricher (fuite de groupe, fuite temporelle, trou maquillé, fuite de pipeline, colonne mal exploitée, encodage naïf), et le recall ne remonte vraiment qu'à partir du moment où on ajoute de l'information légitime (Phases 9, 11, 12) plutôt que de simplement retirer de la triche (Phases 7, 8).
+
+# Partie 3 : défendre une décision
+
+## Phase 13 : la facture du Bureau
+
+**Grille de coûts** : canular manqué = 30 crédits, relevé honnête marqué canular = 2 crédits, les deux cas corrects = 0.
+
+| Frontière | Facture |
+|---|---|
+| 0,05 - 0,20 | 36 258 crédits |
+| 0,30 | 34 948 |
+| 0,40 | 23 874 |
+| 0,50 (défaut) | 13 302 |
+| 0,60 | 6 458 |
+| 0,70 | 4 354 |
+| **0,78 (retenue)** | **4 112** |
+| 0,90 | 4 204 |
+
+**Frontière retenue : 0,78.** Facture à 0,5 : 13 302 crédits. Facture à 0,78 : 4 112 crédits. Écart : **9 190 crédits économisés**, juste en déplaçant la frontière, sans retoucher le modèle.
+
+**Contre-intuitif** : un canular manqué coûte 15 fois plus qu'une fausse alerte, on pourrait croire qu'il faut baisser la frontière pour rattraper plus de canulars. C'est faux ici : notre precision est si basse (~1 %) qu'en dessous de 0,5 le modèle ne fait quasiment qu'ajouter des fausses alertes, pas de vrais canulars en plus. Chaque fausse alerte ne coûte que 2 crédits, mais il y en a des milliers, et la note grimpe plus vite qu'elle ne baisse.
