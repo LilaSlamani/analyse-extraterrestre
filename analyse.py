@@ -18,6 +18,7 @@ from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.impute import SimpleImputer
+from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, precision_score, recall_score
 from sklearn.model_selection import GroupShuffleSplit, train_test_split
@@ -679,6 +680,44 @@ def phase13_facture_du_bureau(enregistrements, champs, modele):
     return seuil_retenu, facture_05, facture_retenue
 
 
+def table_tranches(probas, y_vrai, n_tranches=10):
+    tranches = pd.qcut(probas, n_tranches, duplicates="drop")
+    df = pd.DataFrame({"tranche": tranches, "proba": probas, "y": y_vrai})
+    return df.groupby("tranche", observed=True).agg(
+        n=("y", "size"), proba_moyenne=("proba", "mean"), proportion_reelle=("y", "mean")
+    )
+
+
+def phase14_promesse_a_80(enregistrements, champs, modele):
+    X_test, y_test = obtenir_test_temporel(enregistrements, champs)
+    probas_test = modele.predict_proba(X_test)[:, 1]
+    y_vrai = y_test.to_numpy()
+
+    print("\n=== Phase 14 : une promesse à 80 % ===")
+    avant = table_tranches(probas_test, y_vrai)
+    print(avant.to_string(float_format=lambda x: f"{x:.4f}"))
+
+    ecart_moyen = (avant["proba_moyenne"] - avant["proportion_reelle"]).mean()
+    sens = "trop confiant (annonce plus haut que la réalité)" if ecart_moyen > 0 else "trop prudent (annonce plus bas que la réalité)"
+    print(f"Écart moyen annoncé - réel : {ecart_moyen:+.4f} -> {sens}")
+
+    # recalibrage isotonique, appris sur le train, applique au test
+    _, masque_train = masque_decoupe_temporelle(enregistrements)
+    df = construire_table(enregistrements)
+    X_train, y_train = df[champs][masque_train], df["canular"][masque_train]
+    probas_train = modele.predict_proba(X_train)[:, 1]
+
+    calibreur = IsotonicRegression(out_of_bounds="clip")
+    calibreur.fit(probas_train, y_train.to_numpy())
+    probas_recalibrees = calibreur.predict(probas_test)
+
+    print("\nAprès recalibrage :")
+    apres = table_tranches(probas_recalibrees, y_vrai)
+    print(apres.to_string(float_format=lambda x: f"{x:.4f}"))
+
+    return calibreur
+
+
 if __name__ == "__main__":
     chemin = telecharger_si_absent()
     lignes_ok, lignes_ko = phase1_ouvrir_la_caisse(chemin)
@@ -712,3 +751,4 @@ if __name__ == "__main__":
     seuil_p13, facture_05_p13, facture_p13 = phase13_facture_du_bureau(
         enregistrements, champs_p12, modele_p12
     )
+    calibreur_p14 = phase14_promesse_a_80(enregistrements, champs_p12, modele_p12)

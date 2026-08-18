@@ -226,3 +226,23 @@ Le fil : chaque phase corrige une façon différente de tricher (fuite de groupe
 **Frontière retenue : 0,78.** Facture à 0,5 : 13 302 crédits. Facture à 0,78 : 4 112 crédits. Écart : **9 190 crédits économisés**, juste en déplaçant la frontière, sans retoucher le modèle.
 
 **Contre-intuitif** : un canular manqué coûte 15 fois plus qu'une fausse alerte, on pourrait croire qu'il faut baisser la frontière pour rattraper plus de canulars. C'est faux ici : notre precision est si basse (~1 %) qu'en dessous de 0,5 le modèle ne fait quasiment qu'ajouter des fausses alertes, pas de vrais canulars en plus. Chaque fausse alerte ne coûte que 2 crédits, mais il y en a des milliers, et la note grimpe plus vite qu'elle ne baisse.
+
+## Phase 14 : une promesse à 80 %
+
+**10 tranches, ~1 827 relevés chacune** (probabilités du test découpées en déciles) :
+
+| Probabilité annoncée | Canulars réels |
+|---|---|
+| 0,30 | 0,27 % |
+| 0,37 | 0,16 % |
+| 0,40 | 0,49 % |
+| 0,43 | 0,99 % |
+| 0,46 | 0,66 % |
+| 0,49 | 0,77 % |
+| 0,52 | 0,82 % |
+| 0,56 | 1,26 % |
+| **0,65** | **1,97 %** |
+
+**Le système est très largement trop confiant** : écart moyen annoncé - réel de +0,45. Quand il annonce 65 % de chances de canular, la vraie proportion dans cette tranche est de 2 %. Le classement est correct (les tranches à proba plus haute contiennent bien plus de vrais canulars), mais le chiffre affiché est sans rapport avec la réalité — exactement le piège décrit par la conseillère.
+
+**Recalibrage** : `IsotonicRegression` apprise sur le train, appliquée au test. Après correction, les tranches basses tombent bien plus près de la réalité (ex. 0,31 % annoncé pour 0,20 % observé, 1,22 % pour 1,29 % observé) — un écart de quelques dixièmes de point au lieu de 45 points.
