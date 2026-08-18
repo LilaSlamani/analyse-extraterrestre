@@ -718,6 +718,40 @@ def phase14_promesse_a_80(enregistrements, champs, modele):
     return calibreur
 
 
+def phase15_deux_analystes(enregistrements, champs, modele, n_reechantillons=1000):
+    """Intervalle de confiance par bootstrap : on rejoue la mesure sur des
+    tirages avec remise du test, le modèle ne bouge pas, seul le tirage bouge.
+    """
+    X_test, y_test = obtenir_test_temporel(enregistrements, champs)
+    y_vrai = y_test.to_numpy()
+    y_pred = modele.predict(X_test)
+    n_canulars = int(y_vrai.sum())
+
+    rng = np.random.default_rng(42)
+    n = len(y_vrai)
+    recalls, precisions = [], []
+    for _ in range(n_reechantillons):
+        idx = rng.integers(0, n, n)
+        recalls.append(recall_score(y_vrai[idx], y_pred[idx], zero_division=0))
+        precisions.append(precision_score(y_vrai[idx], y_pred[idx], zero_division=0))
+
+    recall_bas, recall_haut = np.percentile(recalls, [2.5, 97.5])
+    precision_bas, precision_haut = np.percentile(precisions, [2.5, 97.5])
+
+    print("\n=== Phase 15 : deux analystes, deux chiffres ===")
+    print(f"Taille de la partie test : {n}, dont {n_canulars} canulars réels")
+    print(f"Rééchantillonnages : {n_reechantillons}")
+    print(f"Recall    : [{recall_bas:.2%} ; {recall_haut:.2%}]")
+    print(f"Precision : [{precision_bas:.2%} ; {precision_haut:.2%}]")
+    print(
+        f"0,31 et 0,34 sont tous les deux dans une fourchette de cette largeur "
+        f"({n_canulars} canulars seulement dans le test) : leur écart ne prouve rien, "
+        "il faudrait une autre raison de choisir (ex. le coût en crédits de la Phase 13)."
+    )
+
+    return (recall_bas, recall_haut), (precision_bas, precision_haut), n_canulars
+
+
 if __name__ == "__main__":
     chemin = telecharger_si_absent()
     lignes_ok, lignes_ko = phase1_ouvrir_la_caisse(chemin)
@@ -752,3 +786,6 @@ if __name__ == "__main__":
         enregistrements, champs_p12, modele_p12
     )
     calibreur_p14 = phase14_promesse_a_80(enregistrements, champs_p12, modele_p12)
+    intervalle_recall_p15, intervalle_precision_p15, n_canulars_p15 = phase15_deux_analystes(
+        enregistrements, champs_p12, modele_p12
+    )

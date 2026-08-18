@@ -246,3 +246,18 @@ Le fil : chaque phase corrige une façon différente de tricher (fuite de groupe
 **Le système est très largement trop confiant** : écart moyen annoncé - réel de +0,45. Quand il annonce 65 % de chances de canular, la vraie proportion dans cette tranche est de 2 %. Le classement est correct (les tranches à proba plus haute contiennent bien plus de vrais canulars), mais le chiffre affiché est sans rapport avec la réalité — exactement le piège décrit par la conseillère.
 
 **Recalibrage** : `IsotonicRegression` apprise sur le train, appliquée au test. Après correction, les tranches basses tombent bien plus près de la réalité (ex. 0,31 % annoncé pour 0,20 % observé, 1,22 % pour 1,29 % observé) — un écart de quelques dixièmes de point au lieu de 45 points.
+
+## Phase 15 : deux analystes, deux chiffres
+
+**Partie test : 18 269 relevés, dont seulement 140 canulars réels.** C'est ce chiffre qui explique tout ce qui suit.
+
+**Méthode** : 1 000 rééchantillonnages avec remise du test (le modèle ne change pas, seul le tirage change), recall/precision recalculés à chaque tirage, intervalle à 95 % pris sur la distribution.
+
+| Métrique | Intervalle à 95 % |
+|---|---|
+| Recall | [45,65 % ; 61,72 %] |
+| Precision | [1,03 % ; 1,60 %] |
+
+**Réponse au Conseil sur les deux analystes (0,31 vs 0,34)** : avec seulement 140 canulars dans le test, notre propre intervalle de precision fait déjà 0,6 point de large et celui de recall 16 points — l'écart de 0,03 entre les deux analystes ne sort pas du bruit d'échantillonnage, donc ce chiffre seul ne permet pas de choisir entre eux ; il faut trancher sur un autre critère (par exemple le coût en crédits de la Phase 13).
+
+**Chiffres nus bannis à partir d'ici** : tout recall/precision cité plus loin dans ce rapport s'entend avec cette marge implicite.
