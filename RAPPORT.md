@@ -178,3 +178,30 @@ Recall/precision après correction : **51,43 % / 1,15 %** (identique à la Phase
 **Exemple de contradiction** : `duration_seconds=0.0` mais `duration_hours_min="several hours"` → durée retenue 14 400 s.
 
 Recall/precision avec `duree_utilisable` à la place de `duration_seconds` : **52,86 % / 1,12 %** (vs 51,43 % / 1,15 % en Phase 10).
+
+## Phase 12 : la ville et l'heure
+
+**Ville** : 22 018 villes distinctes, dont 14 177 qui n'apparaissent qu'une fois. Règle : encodage par fréquence (nombre d'occurrences dans le train), une seule colonne numérique au lieu d'un one-hot à 22 018 colonnes. L'encodeur (`EncodeurFrequence`) est fitté dans le pipeline, sur le train uniquement — même logique que la médiane de la Phase 10, appliquée ici à un comptage plutôt qu'à une moyenne.
+
+**Heure** : encodage cyclique (`sin`/`cos` sur l'heure convertie en angle). Distance entre 23h et 0h : **0,261**. Distance entre 23h et 20h : **0,765**. 23h est bien plus proche de 0h que de 20h, comme attendu dans une journée qui boucle.
+
+**Shape** : 29 formes → **27** après fusion de deux paires visiblement identiques : `changed`→`changing`, `round`→`circle`.
+
+**Largeur du tableau** : 34 → 37 colonnes (un one-hot naïf sur la seule ville en aurait ajouté 22 018).
+
+Recall/precision : **53,57 % / 1,30 %** (vs 52,86 % / 1,12 % en Phase 11).
+
+## Récapitulatif Partie 2 (recall / precision, sur la découpe temporelle depuis la Phase 8)
+
+| Phase | Recall | Precision | Ce qui a changé |
+|---|---|---|---|
+| 7 (découpe par événement) | 58,78 % | 1,01 % | plus de témoins d'un même événement à cheval train/test |
+| 8 (découpe temporelle) | 54,29 % | 1,00 % | découpe par `date_posted` au lieu d'aléatoire |
+| 9 (indicateurs de trou) | 51,43 %* | 1,15 %* | ajout de 3 indicateurs de valeur manquante |
+| 10 (médiane sur train seul) | 51,43 % | 1,15 % | fuite de médiane corrigée (rétroactif sur la Phase 9) |
+| 11 (durée reconstruite) | 52,86 % | 1,12 % | `duree_utilisable` remplace `duration_seconds` |
+| 12 (ville + heure) | 53,57 % | 1,30 % | ville en fréquence, heure cyclique, formes fusionnées |
+
+*Chiffres de la Phase 9 corrigés a posteriori par le correctif de la Phase 10, voir cette section.
+
+Le fil : chaque phase corrige une façon différente de tricher (fuite de groupe, fuite temporelle, trou maquillé, fuite de pipeline, colonne mal exploitée, encodage naïf), et le recall ne remonte vraiment qu'à partir du moment où on ajoute de l'information légitime (Phases 9, 11, 12) plutôt que de simplement retirer de la triche (Phases 7, 8).

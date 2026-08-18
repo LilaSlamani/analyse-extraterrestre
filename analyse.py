@@ -5,13 +5,16 @@ le CSV s'il est absent, puis exécute chaque phase dans l'ordre.
 """
 
 import csv
+import math
 import os
 import re
 import urllib.request
 from collections import Counter, defaultdict
 from datetime import datetime
 
+import numpy as np
 import pandas as pd
+from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.impute import SimpleImputer
@@ -173,24 +176,56 @@ CHAMPS_MODELE = ["shape", "duration_seconds", "latitude", "longitude", "comments
 # Les 3 colonnes les plus trouées (Phase 9).
 CHAMPS_TROUES_P9 = ["country", "state", "duration_hours_min"]
 
+# Deux paires qui désignent la même forme sous un nom différent (Phase 12).
+ALIAS_FORME = {"changed": "changing", "round": "circle"}
+
+
+def extraire_heure(d):
+    """Heure d'observation, 0-23. "24:00" (Phase 2) est minuit mal écrit."""
+    if d["datetime"] is not None:
+        return d["datetime"].hour
+    m = re.search(r"(\d{1,2}):\d{2}$", d["datetime_brut"])
+    return int(m.group(1)) % 24 if m else 0
+
 
 def construire_table(enregistrements):
     """Passe de la liste de dicts à un DataFrame exploitable par scikit-learn.
 
     Pas d'imputation de médiane ici : ce serait un calcul appris sur tout le
     fichier avant la découpe train/test (Phase 10). Elle est faite dans le
-    pipeline scikit-learn, donc apprise sur le train seul.
+    pipeline scikit-learn, donc apprise sur le train seul. Même logique pour
+    la fréquence des villes (Phase 12) : encodeur fitté dans le pipeline.
     """
     df = pd.DataFrame(enregistrements)
-    df["shape"] = df["shape"].fillna("")
+    df["shape"] = df["shape"].fillna("").replace(ALIAS_FORME)
     df["comments"] = df["comments"].fillna("")
     for champ in CHAMPS_TROUES_P9:
         df[f"{champ}_manquant"] = df[champ].str.strip() == ""
+
+    heure = pd.Series([extraire_heure(d) for d in enregistrements])
+    df["heure_sin"] = np.sin(2 * np.pi * heure / 24)
+    df["heure_cos"] = np.cos(2 * np.pi * heure / 24)
     return df
+
+
+class EncodeurFrequence(BaseEstimator, TransformerMixin):
+    """Remplace une valeur catégorielle par son nombre d'occurrences dans le
+    train : une seule colonne numérique, quel que soit le nombre de
+    catégories distinctes. Appris sur le train seul (fit), pas sur tout le
+    fichier - même principe que la médiane de la Phase 10.
+    """
+
+    def fit(self, X, y=None):
+        self.frequences_ = X.iloc[:, 0].value_counts().to_dict()
+        return self
+
+    def transform(self, X):
+        return X.iloc[:, 0].map(self.frequences_).fillna(0).to_numpy().reshape(-1, 1)
 
 
 CHAMPS_TEXTE = ["comments"]
 CHAMPS_CATEGORIELS = ["shape"]
+CHAMPS_FREQUENCE = ["city"]
 
 
 def entrainer_et_evaluer(enregistrements, champs, titre, groups=None, masque_train=None):
@@ -221,7 +256,9 @@ def entrainer_et_evaluer(enregistrements, champs, titre, groups=None, masque_tra
         transformateurs.append(("texte", TfidfVectorizer(max_features=2000), "comments"))
     if "shape" in champs:
         transformateurs.append(("forme", OneHotEncoder(handle_unknown="ignore"), ["shape"]))
-    reste = [c for c in champs if c not in CHAMPS_TEXTE + CHAMPS_CATEGORIELS]
+    if "city" in champs:
+        transformateurs.append(("ville", EncodeurFrequence(), ["city"]))
+    reste = [c for c in champs if c not in CHAMPS_TEXTE + CHAMPS_CATEGORIELS + CHAMPS_FREQUENCE]
     if reste:
         transformateurs.append(("nombres", SimpleImputer(strategy="median"), reste))
 
@@ -559,6 +596,48 @@ def phase11_combien_de_temps(enregistrements, champs):
     return modele, champs_p11, recall_apres, precision_apres, accuracy_apres, y_test
 
 
+def largeur_table(modele, enregistrements, champs):
+    df = construire_table(enregistrements)
+    return modele.named_steps["pretraitement"].transform(df[champs]).shape[1]
+
+
+def distance_heures(h1, h2):
+    p1 = (math.sin(2 * math.pi * h1 / 24), math.cos(2 * math.pi * h1 / 24))
+    p2 = (math.sin(2 * math.pi * h2 / 24), math.cos(2 * math.pi * h2 / 24))
+    return math.hypot(p1[0] - p2[0], p1[1] - p2[1])
+
+
+def phase12_ville_et_heure(enregistrements, champs, modele_avant):
+    print("\n=== Phase 12 : la ville et l'heure ===")
+
+    n_villes = len(set(d["city"] for d in enregistrements))
+    n_villes_uniques = sum(1 for n in Counter(d["city"] for d in enregistrements).values() if n == 1)
+    print(f"Villes distinctes : {n_villes}, dont {n_villes_uniques} qui n'apparaissent qu'une fois")
+    print("Règle ville : encodage par fréquence (nombre d'occurrences dans le train), une seule colonne.")
+
+    d_23_0 = distance_heures(23, 0)
+    d_23_20 = distance_heures(23, 20)
+    print(f"Distance encodée 23h-0h  : {d_23_0:.3f}")
+    print(f"Distance encodée 23h-20h : {d_23_20:.3f}")
+
+    n_formes_avant = len(set(d["shape"] for d in enregistrements if d["shape"]))
+    n_formes_apres = len({ALIAS_FORME.get(f, f) for f in (d["shape"] for d in enregistrements) if f})
+    print(f"Formes distinctes : {n_formes_avant} -> {n_formes_apres} après fusion de {ALIAS_FORME}")
+
+    champs_p12 = champs + ["city", "heure_sin", "heure_cos"]
+    _, masque_train = masque_decoupe_temporelle(enregistrements)
+    modele, recall_apres, precision_apres, accuracy_apres, y_test = entrainer_et_evaluer(
+        enregistrements, champs_p12, "Phase 12 : réentraînement, ville + heure", masque_train=masque_train
+    )
+
+    largeur_avant = largeur_table(modele_avant, enregistrements, champs)
+    largeur_apres = largeur_table(modele, enregistrements, champs_p12)
+    print(f"Largeur du tableau : {largeur_avant} -> {largeur_apres} colonnes")
+    print(f"(un one-hot naïf sur la ville aurait ajouté {n_villes} colonnes à lui seul)")
+
+    return modele, champs_p12, recall_apres, precision_apres, accuracy_apres, y_test
+
+
 if __name__ == "__main__":
     chemin = telecharger_si_absent()
     lignes_ok, lignes_ko = phase1_ouvrir_la_caisse(chemin)
@@ -586,3 +665,6 @@ if __name__ == "__main__":
     (
         modele_p11, champs_p11, recall_p11, precision_p11, accuracy_p11, y_test_p11,
     ) = phase11_combien_de_temps(enregistrements, champs_p9)
+    (
+        modele_p12, champs_p12, recall_p12, precision_p12, accuracy_p12, y_test_p12,
+    ) = phase12_ville_et_heure(enregistrements, champs_p11, modele_p11)
