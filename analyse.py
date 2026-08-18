@@ -12,6 +12,9 @@ import urllib.request
 from collections import Counter, defaultdict
 from datetime import datetime
 
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
@@ -847,6 +850,50 @@ def phase17_angle_mort(enregistrements, champs, modele, seuil):
     print(f"{'global':6s} n={len(y_vrai):6d}  recall={rec_global:.2%}  precision={prec_global:.2%}")
 
 
+def extraire_annee(d):
+    if d["datetime"] is not None:
+        return d["datetime"].year
+    return int(d["datetime_brut"].split(" ")[0].split("/")[-1])
+
+
+def phase18_transmission_darchive(enregistrements, champs, modele, seuil, n_min_annee=100):
+    annees = np.array([extraire_annee(d) for d in enregistrements])
+    canulars = np.array([d["canular"] for d in enregistrements])
+
+    print("\n=== Phase 18 : la transmission d'archive ===")
+    annees_retenues, proportions = [], []
+    for annee in sorted(set(annees)):
+        masque = annees == annee
+        if masque.sum() < n_min_annee:
+            continue
+        annees_retenues.append(annee)
+        proportions.append(canulars[masque].mean())
+        print(f"  {annee} : n={masque.sum():5d}  canulars={proportions[-1]:.2%}")
+
+    plt.figure(figsize=(9, 4))
+    plt.plot(annees_retenues, [p * 100 for p in proportions], marker="o")
+    plt.xlabel("Année")
+    plt.ylabel("% de canulars")
+    plt.title("Proportion de canulars par année (années avec ≥ 100 relevés)")
+    plt.tight_layout()
+    plt.savefig("canulars_par_annee.png")
+    plt.close()
+    print("Graphique : canulars_par_annee.png")
+
+    # meme decoupe ancien/recent que la phase 8, avec le pipeline final
+    X_test, y_test = obtenir_test_temporel(enregistrements, champs)
+    probas = modele.predict_proba(X_test)[:, 1]
+    y_pred = probas >= seuil
+    y_vrai = y_test.to_numpy()
+    recall_final = recall_score(y_vrai, y_pred, zero_division=0)
+    precision_final = precision_score(y_vrai, y_pred, zero_division=0)
+
+    print(f"\nAncien -> récent, pipeline final (seuil {seuil}) : recall={recall_final:.2%} precision={precision_final:.2%}")
+    print("Ancien -> récent, Phase 8 (premier pipeline, seuil 0.5) : recall=54.29% precision=1.00%")
+
+    return annees_retenues, proportions, (recall_final, precision_final)
+
+
 if __name__ == "__main__":
     chemin = telecharger_si_absent()
     lignes_ok, lignes_ko = phase1_ouvrir_la_caisse(chemin)
@@ -886,3 +933,6 @@ if __name__ == "__main__":
     )
     classement_p16 = phase16_trois_dossiers(enregistrements, champs_p12, modele_p12, seuil_p13)
     phase17_angle_mort(enregistrements, champs_p12, modele_p12, seuil_p13)
+    annees_p18, proportions_p18, (recall_p18, precision_p18) = phase18_transmission_darchive(
+        enregistrements, champs_p12, modele_p12, seuil_p13
+    )

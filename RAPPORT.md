@@ -310,3 +310,29 @@ Le classement global dit que le trou de durée et la forme comptent le plus *en 
 La moyenne globale (recall 4,29 %) cache un système qui ne rattrape **rien du tout** au Canada et au Royaume-Uni. Mais `ca` et `gb` pèsent 617 et 178 relevés : d'après la Phase 15 (140 canulars suffisent à faire bouger le recall de plusieurs points), un recall à 0,00 % sur 178 lignes contenant ~5 canulars n'est pas une preuve d'échec, c'est un échantillon trop petit pour conclure quoi que ce soit.
 
 **Décision : une seule frontière pour tout le monde, pas une par zone.** Trois raisons : (1) le modèle a très peu vu de données hors des États-Unis (moins de 21 % du fichier), donc ses probabilités hors zone US sont probablement aussi mal calibrées qu'inutiles à optimiser séparément ; (2) `ca` et `gb` sont trop petits pour calculer une frontière propre à eux sans que ce soit du bruit (encore la Phase 15) ; (3) le vrai problème n'est pas la frontière, c'est que le modèle n'a jamais assez appris hors des États-Unis pour qu'une frontière, quelle qu'elle soit, le rende bon là-bas.
+
+## Phase 18 : la transmission d'archive
+
+**La courbe** (années à ≥ 100 relevés, 1964-2014) :
+
+![Proportion de canulars par année](canulars_par_annee.png)
+
+**Elle n'est pas plate.** De 1994 à 2004 le taux tourne autour de 0,1-0,3 %. Il grimpe fort de 2005 à 2008 (jusqu'à 2,64 %), redescend en 2009-2013, remonte en 2014. Exactement le scénario du Conseil : une politique de marquage qui a changé au fil du temps, probablement plus stricte au milieu des années 2000.
+
+**L'épreuve** (même découpe ancien → récent que la Phase 8, mais avec le pipeline final) :
+
+| | Recall | Precision |
+|---|---|---|
+| Phase 8 (premier pipeline, seuil 0,5) | 54,29 % | 1,00 % |
+| Pipeline final (seuil 0,78, Phase 13) | 4,29 % | 11,54 % |
+
+Cette comparaison mélange deux choses (le pipeline a changé ET le seuil a changé), donc elle ne mesure pas la dérive proprement — c'est la courbe ci-dessus qui le fait. Ce qu'on peut dire : le pipeline final n'est pas épargné par la dérive, puisque son évaluation "ancien → récent" est justement cette même découpe qui traverse la zone de forte hausse (2005-2008).
+
+**Surveillance sans jamais connaître la vérité** :
+
+1. **Taux de signalement du modèle** (proportion de relevés marqués canular chaque semaine). Le vrai taux de canulars n'est jamais connu en production, mais si le modèle se met à signaler deux fois plus ou deux fois moins que d'habitude, quelque chose a changé côté données ou côté modèle.
+2. **Proportion des trois indicateurs de trou** (`country_manquant`, `state_manquant`, `duration_hours_min_manquant`) parmi les relevés reçus. La Phase 9 a montré qu'ils sont corrélés au canular ; si leur fréquence bouge, la population reçue a changé de nature même sans qu'on sache encore si c'est plus ou moins de canulars.
+
+**Fréquence** : hebdomadaire (à l'échelle du fichier, environ 100 relevés par semaine en moyenne, assez pour que le taux ne soit pas du bruit pur).
+
+**Seuil de rappel des analystes** : le taux de signalement hebdomadaire sort de l'intervalle [moitié ; double] de sa moyenne mobile sur 8 semaines, ou la proportion d'un des trois indicateurs de trou varie de plus de 5 points de pourcentage d'une semaine à l'autre.
