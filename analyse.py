@@ -13,6 +13,7 @@ from datetime import datetime
 import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, precision_score, recall_score
 from sklearn.model_selection import GroupShuffleSplit, train_test_split
@@ -175,13 +176,11 @@ CHAMPS_TROUES_P9 = ["country", "state", "duration_hours_min"]
 def construire_table(enregistrements):
     """Passe de la liste de dicts à un DataFrame exploitable par scikit-learn.
 
-    Phase 2 a laissé très peu de valeurs manquantes (5 duration_seconds,
-    1 latitude) : on les impute par la médiane plutôt que de perdre des
-    lignes labellisées pour si peu de trous.
+    Pas d'imputation de médiane ici : ce serait un calcul appris sur tout le
+    fichier avant la découpe train/test (Phase 10). Elle est faite dans le
+    pipeline scikit-learn, donc apprise sur le train seul.
     """
     df = pd.DataFrame(enregistrements)
-    for champ in ["duration_seconds", "latitude", "longitude"]:
-        df[champ] = df[champ].fillna(df[champ].median())
     df["shape"] = df["shape"].fillna("")
     df["comments"] = df["comments"].fillna("")
     for champ in CHAMPS_TROUES_P9:
@@ -223,7 +222,7 @@ def entrainer_et_evaluer(enregistrements, champs, titre, groups=None, masque_tra
         transformateurs.append(("forme", OneHotEncoder(handle_unknown="ignore"), ["shape"]))
     reste = [c for c in champs if c not in CHAMPS_TEXTE + CHAMPS_CATEGORIELS]
     if reste:
-        transformateurs.append(("nombres", "passthrough", reste))
+        transformateurs.append(("nombres", SimpleImputer(strategy="median"), reste))
 
     modele = Pipeline([
         ("pretraitement", ColumnTransformer(transformateurs)),
@@ -435,6 +434,45 @@ def phase9_cases_vides(enregistrements, champs, recall_avant, precision_avant):
     return modele, champs_p9, recall_apres, precision_apres, accuracy_apres, y_test
 
 
+def demo_releve_neuf(modele, champs):
+    """Un relevé jamais vu, à la main, jusqu'à la prédiction en un seul appel."""
+    releve = pd.DataFrame([{
+        "shape": "triangle",
+        "duration_seconds": 120.0,
+        "latitude": 41.72,
+        "longitude": -87.79,
+        "comments": "three lights moving silently in formation",
+        "country_manquant": False,
+        "state_manquant": False,
+        "duration_hours_min_manquant": False,
+    }])[champs]
+    prediction = modele.predict(releve)[0]
+    print(f"Relevé inventé -> prédiction : {'canular' if prediction else 'pas canular'}")
+    return prediction
+
+
+def phase10_chaine_de_traitement(enregistrements, champs):
+    # Le correctif (médiane apprise dans le pipeline) est dans construire_table
+    # et entrainer_et_evaluer : la Phase 9 ci-dessus en bénéficie déjà. Les
+    # nombres "avant fuite corrigée" sont ceux commités en Phase 9 (52.86 % /
+    # 1.20 %) ; ce qui suit est déjà le "après", pas la peine de le refaire.
+    _, masque_train = masque_decoupe_temporelle(enregistrements)
+    n_train, n_test = int(masque_train.sum()), int((~masque_train).sum())
+    prop_train = sum(d["canular"] for d, m in zip(enregistrements, masque_train) if m) / n_train
+    prop_test = sum(d["canular"] for d, m in zip(enregistrements, masque_train) if not m) / n_test
+
+    print("\n=== Phase 10 : la chaîne de traitement du Bureau ===")
+    print(f"Proportion de canulars - train : {prop_train:.2%} ({n_train} lignes)")
+    print(f"Proportion de canulars - test  : {prop_test:.2%} ({n_test} lignes, ~{round(prop_test * n_test)} canulars)")
+
+    modele, recall_apres, precision_apres, accuracy_apres, y_test = entrainer_et_evaluer(
+        enregistrements, champs, "Phase 10 : réentraînement, médiane apprise sur le train seul", masque_train=masque_train
+    )
+    demo_releve_neuf(modele, champs)
+
+    return modele, recall_apres, precision_apres, accuracy_apres, y_test
+
+
 if __name__ == "__main__":
     chemin = telecharger_si_absent()
     lignes_ok, lignes_ko = phase1_ouvrir_la_caisse(chemin)
@@ -456,3 +494,6 @@ if __name__ == "__main__":
     (
         modele_p9, champs_p9, recall_p9, precision_p9, accuracy_p9, y_test_p9,
     ) = phase9_cases_vides(enregistrements, champs_p5, recall_p8, precision_p8)
+    modele_p10, recall_p10, precision_p10, accuracy_p10, y_test_p10 = phase10_chaine_de_traitement(
+        enregistrements, champs_p9
+    )

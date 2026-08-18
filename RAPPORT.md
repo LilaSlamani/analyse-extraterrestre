@@ -151,4 +151,16 @@ Le trou n'est pas neutre : dans les trois cas, un relevé troué a une chance de
 
 **Traitement retenu** : pas de remplissage par la valeur la plus fréquente (ça aurait dilué le signal qu'on vient de mesurer, exactement l'erreur que le stagiaire proposait). À la place, un indicateur booléen par colonne (`country_manquant`, `state_manquant`, `duration_hours_min_manquant`), ajouté comme feature. La case reste vide, mais son vide devient visible du modèle au lieu d'être maquillé.
 
-Recall/precision après : 52,86 % / 1,20 % (vs 54,29 % / 1,00 % en Phase 8) : la precision progresse un peu, ces trois indicateurs apportent un vrai signal.
+Recall/precision après : 51,43 % / 1,15 % (vs 54,29 % / 1,00 % en Phase 8) : la precision progresse, ces trois indicateurs apportent un vrai signal (chiffres corrigés en Phase 10, voir plus bas).
+
+## Phase 10 : la chaîne de traitement du Bureau
+
+**Fuite trouvée** : `construire_table` remplissait les `duration_seconds`/`latitude`/`longitude` manquants par la médiane calculée sur le fichier entier, avant toute découpe train/test. Une miette du test fuitait dans l'apprentissage. Corrigé : la médiane est maintenant apprise dans le pipeline scikit-learn (`SimpleImputer`), donc uniquement sur le train.
+
+`entrainer_et_evaluer` est utilisée par toutes les phases depuis la 4 : le correctif s'applique rétroactivement partout, y compris à la Phase 9 ci-dessus (déjà corrigée). Avant ce correctif, la Phase 9 avait été commitée avec 52,86 % / 1,20 % ; en relançant `analyse.py` avec la fonction corrigée, elle donne maintenant 51,43 % / 1,15 % — la vraie comparaison avant/après de cette phase.
+
+**Proportions de canulars par partie** (même découpe temporelle qu'en Phase 8) : train 0,94 % (70 410 lignes), test 0,77 % (18 269 lignes, ~140 canulars). Pas de partie test dégénérée : assez de positifs pour que recall/precision ne soient pas de la décoration.
+
+**Démonstration** : un relevé inventé à la main (`shape="triangle"`, `duration_seconds=120`, coordonnées de Tinley Park, un commentaire, aucun trou) passe par `modele.predict(...)` en un seul appel et ressort avec une prédiction ("canular"). Aucune étape retapée à la main.
+
+Recall/precision après correction : **51,43 % / 1,15 %** (identique à la Phase 9 ci-dessus, cf. explication).
