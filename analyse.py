@@ -13,7 +13,7 @@ import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import precision_score, recall_score
+from sklearn.metrics import accuracy_score, precision_score, recall_score
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
@@ -201,7 +201,7 @@ def entrainer_et_evaluer(enregistrements, champs, titre):
         X, y, test_size=0.2, random_state=42, stratify=y
     )
 
-    # On n'ajoute un transformateur que pour les champs realement presents,
+    # On n'ajoute un transformateur que pour les champs réellement présents,
     # pour que la Phase 5 puisse rappeler cette fonction avec moins de colonnes.
     transformateurs = []
     if "comments" in champs:
@@ -222,14 +222,16 @@ def entrainer_et_evaluer(enregistrements, champs, titre):
 
     recall = recall_score(y_test, y_pred)
     precision = precision_score(y_test, y_pred, zero_division=0)
+    accuracy = accuracy_score(y_test, y_pred)
 
     print(f"\n=== {titre} ===")
     print(f"Champs utilisés : {champs}")
     print(f"Entraînement : {len(X_train)} lignes, test (jamais vu à l'entraînement) : {len(X_test)} lignes")
     print(f"Recall    : {recall:.2%} (sur 100 canulars réels, combien sont attrapés)")
     print(f"Precision : {precision:.2%} (sur 100 signalements marqués, combien le sont vraiment)")
+    print(f"Accuracy  : {accuracy:.2%} (taux brut de bonnes réponses, toutes classes confondues)")
 
-    return modele, recall, precision
+    return modele, recall, precision, accuracy, y_test
 
 
 # Pour chaque champ utilisé par le modèle : qui l'écrit, à quel moment, et
@@ -286,7 +288,7 @@ def phase5_fuite_de_donnee(enregistrements, recall_avant, precision_avant):
     champs_propres = [c for c in CHAMPS_MODELE if c not in champs_fuite]
     print(f"\nColonne(s) retirée(s) car fuite : {champs_fuite}")
 
-    _, recall_apres, precision_apres = entrainer_et_evaluer(
+    modele, recall_apres, precision_apres, accuracy_apres, y_test = entrainer_et_evaluer(
         enregistrements, champs_propres, "Phase 5 : réentraînement sans les colonnes qui fuient"
     )
 
@@ -294,7 +296,20 @@ def phase5_fuite_de_donnee(enregistrements, recall_avant, precision_avant):
     print(f"Recall    : {recall_avant:.2%} -> {recall_apres:.2%}")
     print(f"Precision : {precision_avant:.2%} -> {precision_apres:.2%}")
 
-    return champs_propres, recall_apres, precision_apres
+    return modele, champs_propres, recall_apres, precision_apres, accuracy_apres, y_test
+
+
+def phase6_modele_du_stagiaire(y_test, accuracy_modele):
+    """Le stagiaire répond toujours "pas canular" : son accuracy n'est rien
+    d'autre que la proportion de vrais négatifs dans le jeu de test.
+    """
+    accuracy_stagiaire = float((~y_test).mean())
+
+    print("\n=== Phase 6 : le modèle le plus bête du Bureau ===")
+    print(f'Accuracy du stagiaire ("jamais canular")   : {accuracy_stagiaire:.2%}')
+    print(f"Accuracy de notre modèle (Phase 5, honnête) : {accuracy_modele:.2%}")
+
+    return accuracy_stagiaire
 
 
 if __name__ == "__main__":
@@ -302,9 +317,10 @@ if __name__ == "__main__":
     lignes_ok, lignes_ko = phase1_ouvrir_la_caisse(chemin)
     enregistrements, anomalies_phase2 = phase2_rien_nest_du_bon_type(lignes_ok)
     enregistrements = phase3_trier_les_canulars(enregistrements)
-    modele, recall_p4, precision_p4 = entrainer_et_evaluer(
+    modele, recall_p4, precision_p4, accuracy_p4, y_test_p4 = entrainer_et_evaluer(
         enregistrements, CHAMPS_MODELE, "Phase 4 : le premier verdict"
     )
-    champs_p5, recall_p5, precision_p5 = phase5_fuite_de_donnee(
-        enregistrements, recall_p4, precision_p4
-    )
+    (
+        modele_p5, champs_p5, recall_p5, precision_p5, accuracy_p5, y_test_p5,
+    ) = phase5_fuite_de_donnee(enregistrements, recall_p4, precision_p4)
+    accuracy_stagiaire = phase6_modele_du_stagiaire(y_test_p5, accuracy_p5)

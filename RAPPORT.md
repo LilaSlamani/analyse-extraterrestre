@@ -98,3 +98,12 @@ Classe très déséquilibrée (0,90 % de positifs) : à garder en tête pour la 
 | Après (sans `comments`) | 63,12 % | 1,11 % |
 
 **Pourquoi l'écart** : le chiffre "avant" n'avait pas le droit d'exister, le modèle lisait le mot "hoax" écrit par l'éditeur, pas un signe précurseur du canular. Sans `comments`, il ne reste que forme/durée/position, trois champs à peine corrélés avec l'étiquette : pour rattraper 63 % des vrais canulars, `class_weight="balanced"` force le modèle à signaler très large, d'où une precision proche de 1 %, à peine mieux que le hasard vu que les canulars ne pèsent que 0,9 % des lignes.
+
+## Phase 6 : le modèle le plus bête du Bureau
+
+**Score du stagiaire** (toujours "pas canular") : **99,10 %** de bonnes réponses.
+**Score de notre modèle honnête** (Phase 5) : **48,73 %** de bonnes réponses.
+
+Le stagiaire "gagne" sur l'accuracy. Logique : les canulars ne sont que 0,9 % du test, répondre toujours non coûte quasiment rien.
+
+**Métrique présentée au Conseil : le recall.** Le stagiaire attrape 0 % des vrais canulars, quoi qu'il arrive : c'est justement le problème qu'on nous a demandé de résoudre. Notre modèle en attrape 63 %. L'accuracy du stagiaire est haute uniquement parce qu'elle mesure la mauvaise chose : bien répondre sur les 99,1 % de cas faciles ne dit rien sur la seule question qui intéresse le Bureau. Le fait que notre accuracy soit même plus basse que celle du stagiaire est la meilleure preuve que ce chiffre-là ne prouve rien.
