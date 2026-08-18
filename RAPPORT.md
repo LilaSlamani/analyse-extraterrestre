@@ -261,3 +261,34 @@ Le fil : chaque phase corrige une façon différente de tricher (fuite de groupe
 **Réponse au Conseil sur les deux analystes (0,31 vs 0,34)** : avec seulement 140 canulars dans le test, notre propre intervalle de precision fait déjà 0,6 point de large et celui de recall 16 points — l'écart de 0,03 entre les deux analystes ne sort pas du bruit d'échantillonnage, donc ce chiffre seul ne permet pas de choisir entre eux ; il faut trancher sur un autre critère (par exemple le coût en crédits de la Phase 13).
 
 **Chiffres nus bannis à partir d'ici** : tout recall/precision cité plus loin dans ce rapport s'entend avec cette marge implicite.
+
+## Phase 16 : trois dossiers sur le bureau
+
+**Dossier par dossier** (frontière = 0,78, contribution = valeur transformée × coefficient) :
+
+| Dossier | Relevé | Proba | Ce qui pousse la décision |
+|---|---|---|---|
+| Forte confiance | Neuseddin (Allemagne), 30/06/2008, triangle | 0,861 | `duree_utilisable` (+1,05), `latitude` (+0,46), `state_manquant` (-0,42) |
+| Juste au-dessus | Rio Rancho, 22/09/2012, cone | 0,782 | `duration_hours_min_manquant` (+0,85), `longitude` (-0,69), `heure_sin` (+0,34) |
+| Canular manqué | Porterville, 23/03/2012, disk | 0,745 | `duration_hours_min_manquant` (+0,85), `longitude` (-0,78), `shape_disk` (+0,40) |
+
+Le premier bascule sur une durée et une position atypiques ; le deuxième et le troisième sont poussés quasiment par les mêmes deux colonnes (le trou de durée, la longitude) mais l'un franchit 0,78 et l'autre non de justesse — la frontière tranche des dossiers qui se ressemblent, pas des cas caricaturaux.
+
+**Classement global** (perte de recall quand la colonne est mélangée, 10 répétitions) :
+
+| Colonne | Perte de recall |
+|---|---|
+| `duration_hours_min_manquant` | 0,0307 |
+| `shape` | 0,0286 |
+| `heure_sin` | 0,0271 |
+| `longitude` | 0,0093 |
+| `duree_utilisable` | 0,0071 |
+| `heure_cos` | 0,0071 |
+| `city` | 0,0043 |
+| `latitude` | 0,0021 |
+| `state_manquant` | 0,0014 |
+| `country_manquant` | 0,0000 |
+
+**Surprise** : `country_manquant` a une importance nulle alors que `country` est la colonne la plus trouée de tout le fichier (12 365 trous, Phase 9). Une fois `state_manquant` et `duration_hours_min_manquant` dans le modèle, elle n'apporte plus rien — les trous sont corrélés entre eux, et ce troisième indicateur est redondant plutôt qu'utile.
+
+Le classement global dit que le trou de durée et la forme comptent le plus *en moyenne* ; les dossiers individuels montrent que sur un cas précis, ce sont souvent deux colonnes seulement qui font tout le travail, pas les neuf.

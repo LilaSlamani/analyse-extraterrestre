@@ -18,6 +18,7 @@ from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.impute import SimpleImputer
+from sklearn.inspection import permutation_importance
 from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, precision_score, recall_score
@@ -217,11 +218,15 @@ class EncodeurFrequence(BaseEstimator, TransformerMixin):
     """
 
     def fit(self, X, y=None):
+        self.colonne_ = X.columns[0]
         self.frequences_ = X.iloc[:, 0].value_counts().to_dict()
         return self
 
     def transform(self, X):
         return X.iloc[:, 0].map(self.frequences_).fillna(0).to_numpy().reshape(-1, 1)
+
+    def get_feature_names_out(self, input_features=None):
+        return np.array([f"{self.colonne_}_frequence"])
 
 
 CHAMPS_TEXTE = ["comments"]
@@ -752,6 +757,68 @@ def phase15_deux_analystes(enregistrements, champs, modele, n_reechantillons=100
     return (recall_bas, recall_haut), (precision_bas, precision_haut), n_canulars
 
 
+def expliquer_ligne(modele, X_ligne, n=5):
+    """Contribution de chaque feature transformée à la décision : valeur
+    transformée x coefficient de la régression logistique."""
+    pretraitement = modele.named_steps["pretraitement"]
+    classifieur = modele.named_steps["classifieur"]
+    Xt = pretraitement.transform(X_ligne)
+    if hasattr(Xt, "toarray"):
+        Xt = Xt.toarray()
+    noms = pretraitement.get_feature_names_out()
+    contributions = Xt[0] * classifieur.coef_[0]
+    ordre = np.argsort(-np.abs(contributions))[:n]
+    return [(noms[i], float(contributions[i])) for i in ordre]
+
+
+def resume_releve(d):
+    return f"{d['city']!r}, {d['datetime_brut']}, shape={d['shape']!r}"
+
+
+def phase16_trois_dossiers(enregistrements, champs, modele, seuil):
+    X_test, y_test = obtenir_test_temporel(enregistrements, champs)
+    probas = modele.predict_proba(X_test)[:, 1]
+    y_vrai = y_test.to_numpy()
+    y_pred = probas >= seuil
+
+    print("\n=== Phase 16 : trois dossiers sur le bureau ===")
+
+    # forte confiance : vrai canular, proba maximale
+    i_confiant = np.argmax(np.where(y_vrai & y_pred, probas, -1))
+    # juste au-dessus de la frontiere
+    au_dessus = np.where(y_pred, probas, np.inf)
+    i_limite = np.argmin(au_dessus - seuil)
+    # canular manque : vrai canular non attrape, le plus proche de la frontiere
+    manques = np.where(y_vrai & ~y_pred, probas, -1)
+    i_manque = np.argmax(manques)
+
+    for titre, i in [
+        ("Forte confiance (vrai canular attrapé)", i_confiant),
+        ("Juste au-dessus de la frontière", i_limite),
+        ("Canular manqué", i_manque),
+    ]:
+        idx_original = X_test.index[i]
+        d = enregistrements[idx_original]
+        print(f"\n{titre}")
+        print(f"  {resume_releve(d)} | proba={probas[i]:.3f} | frontière={seuil}")
+        for nom, contribution in expliquer_ligne(modele, X_test.iloc[[i]]):
+            signe = "+" if contribution > 0 else ""
+            print(f"    {nom:35s} {signe}{contribution:.3f}")
+
+    resultat = permutation_importance(
+        modele, X_test, y_test,
+        scoring=lambda est, X, y: recall_score(y, est.predict_proba(X)[:, 1] >= seuil, zero_division=0),
+        n_repeats=10, random_state=42,
+    )
+    classement = sorted(zip(champs, resultat.importances_mean), key=lambda t: -t[1])
+
+    print("\nClassement global (perte de recall si la colonne est mélangée) :")
+    for nom, perte in classement:
+        print(f"  {nom:30s} {perte:+.4f}")
+
+    return classement
+
+
 if __name__ == "__main__":
     chemin = telecharger_si_absent()
     lignes_ok, lignes_ko = phase1_ouvrir_la_caisse(chemin)
@@ -789,3 +856,4 @@ if __name__ == "__main__":
     intervalle_recall_p15, intervalle_precision_p15, n_canulars_p15 = phase15_deux_analystes(
         enregistrements, champs_p12, modele_p12
     )
+    classement_p16 = phase16_trois_dossiers(enregistrements, champs_p12, modele_p12, seuil_p13)
