@@ -723,13 +723,13 @@ def phase14_promesse_a_80(enregistrements, champs, modele):
     return calibreur
 
 
-def phase15_deux_analystes(enregistrements, champs, modele, n_reechantillons=1000):
+def phase15_deux_analystes(enregistrements, champs, modele, seuil, n_reechantillons=1000):
     """Intervalle de confiance par bootstrap : on rejoue la mesure sur des
     tirages avec remise du test, le modèle ne bouge pas, seul le tirage bouge.
     """
     X_test, y_test = obtenir_test_temporel(enregistrements, champs)
     y_vrai = y_test.to_numpy()
-    y_pred = modele.predict(X_test)
+    y_pred = modele.predict_proba(X_test)[:, 1] >= seuil
     n_canulars = int(y_vrai.sum())
 
     rng = np.random.default_rng(42)
@@ -819,6 +819,34 @@ def phase16_trois_dossiers(enregistrements, champs, modele, seuil):
     return classement
 
 
+ZONES = ["us", "ca", "gb"]  # le reste (dont pays vide) tombe dans "autre"
+
+
+def zone_de(pays):
+    return pays if pays in ZONES else "autre"
+
+
+def phase17_angle_mort(enregistrements, champs, modele, seuil):
+    X_test, y_test = obtenir_test_temporel(enregistrements, champs)
+    probas = modele.predict_proba(X_test)[:, 1]
+    y_pred = probas >= seuil
+    y_vrai = y_test.to_numpy()
+    zones = np.array([zone_de(enregistrements[i]["country"]) for i in X_test.index])
+
+    print("\n=== Phase 17 : l'angle mort du Bureau ===")
+    for zone in ZONES + ["autre"]:
+        masque = zones == zone
+        n = int(masque.sum())
+        prop = y_vrai[masque].mean() if n else float("nan")
+        rec = recall_score(y_vrai[masque], y_pred[masque], zero_division=0)
+        prec = precision_score(y_vrai[masque], y_pred[masque], zero_division=0)
+        print(f"{zone:6s} n={n:6d}  canulars={prop:.2%}  recall={rec:.2%}  precision={prec:.2%}")
+
+    rec_global = recall_score(y_vrai, y_pred, zero_division=0)
+    prec_global = precision_score(y_vrai, y_pred, zero_division=0)
+    print(f"{'global':6s} n={len(y_vrai):6d}  recall={rec_global:.2%}  precision={prec_global:.2%}")
+
+
 if __name__ == "__main__":
     chemin = telecharger_si_absent()
     lignes_ok, lignes_ko = phase1_ouvrir_la_caisse(chemin)
@@ -854,6 +882,7 @@ if __name__ == "__main__":
     )
     calibreur_p14 = phase14_promesse_a_80(enregistrements, champs_p12, modele_p12)
     intervalle_recall_p15, intervalle_precision_p15, n_canulars_p15 = phase15_deux_analystes(
-        enregistrements, champs_p12, modele_p12
+        enregistrements, champs_p12, modele_p12, seuil_p13
     )
     classement_p16 = phase16_trois_dossiers(enregistrements, champs_p12, modele_p12, seuil_p13)
+    phase17_angle_mort(enregistrements, champs_p12, modele_p12, seuil_p13)

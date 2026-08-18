@@ -225,6 +225,8 @@ Le fil : chaque phase corrige une façon différente de tricher (fuite de groupe
 
 **Frontière retenue : 0,78.** Facture à 0,5 : 13 302 crédits. Facture à 0,78 : 4 112 crédits. Écart : **9 190 crédits économisés**, juste en déplaçant la frontière, sans retoucher le modèle.
 
+**À partir d'ici, 0,78 est la frontière officielle du Bureau** : tout recall/precision cité dans la suite du rapport (Phases 15 à 17) est calculé avec cette frontière, pas le 0,5 par défaut utilisé jusqu'à la Phase 12. C'est pour ça que les nombres semblent chuter : ce n'est pas le modèle qui change, c'est la règle de décision.
+
 **Contre-intuitif** : un canular manqué coûte 15 fois plus qu'une fausse alerte, on pourrait croire qu'il faut baisser la frontière pour rattraper plus de canulars. C'est faux ici : notre precision est si basse (~1 %) qu'en dessous de 0,5 le modèle ne fait quasiment qu'ajouter des fausses alertes, pas de vrais canulars en plus. Chaque fausse alerte ne coûte que 2 crédits, mais il y en a des milliers, et la note grimpe plus vite qu'elle ne baisse.
 
 ## Phase 14 : une promesse à 80 %
@@ -251,14 +253,14 @@ Le fil : chaque phase corrige une façon différente de tricher (fuite de groupe
 
 **Partie test : 18 269 relevés, dont seulement 140 canulars réels.** C'est ce chiffre qui explique tout ce qui suit.
 
-**Méthode** : 1 000 rééchantillonnages avec remise du test (le modèle ne change pas, seul le tirage change), recall/precision recalculés à chaque tirage, intervalle à 95 % pris sur la distribution.
+**Méthode** : 1 000 rééchantillonnages avec remise du test (le modèle ne change pas, seul le tirage change), recall/precision recalculés à chaque tirage avec la frontière de la Phase 13 (0,78), intervalle à 95 % pris sur la distribution.
 
 | Métrique | Intervalle à 95 % |
 |---|---|
-| Recall | [45,65 % ; 61,72 %] |
-| Precision | [1,03 % ; 1,60 %] |
+| Recall | [1,41 % ; 7,63 %] |
+| Precision | [3,77 % ; 20,76 %] |
 
-**Réponse au Conseil sur les deux analystes (0,31 vs 0,34)** : avec seulement 140 canulars dans le test, notre propre intervalle de precision fait déjà 0,6 point de large et celui de recall 16 points — l'écart de 0,03 entre les deux analystes ne sort pas du bruit d'échantillonnage, donc ce chiffre seul ne permet pas de choisir entre eux ; il faut trancher sur un autre critère (par exemple le coût en crédits de la Phase 13).
+**Réponse au Conseil sur les deux analystes (0,31 vs 0,34)** : avec seulement 140 canulars dans le test, le recall varie du simple au quintuple selon le tirage et la precision du simple au quintuple aussi — l'écart de 0,03 entre les deux analystes ne sort pas du bruit d'échantillonnage, donc ce chiffre seul ne permet pas de choisir entre eux ; il faut trancher sur un autre critère (par exemple le coût en crédits de la Phase 13).
 
 **Chiffres nus bannis à partir d'ici** : tout recall/precision cité plus loin dans ce rapport s'entend avec cette marge implicite.
 
@@ -292,3 +294,19 @@ Le premier bascule sur une durée et une position atypiques ; le deuxième et le
 **Surprise** : `country_manquant` a une importance nulle alors que `country` est la colonne la plus trouée de tout le fichier (12 365 trous, Phase 9). Une fois `state_manquant` et `duration_hours_min_manquant` dans le modèle, elle n'apporte plus rien — les trous sont corrélés entre eux, et ce troisième indicateur est redondant plutôt qu'utile.
 
 Le classement global dit que le trou de durée et la forme comptent le plus *en moyenne* ; les dossiers individuels montrent que sur un cas précis, ce sont souvent deux colonnes seulement qui font tout le travail, pas les neuf.
+
+## Phase 17 : l'angle mort du Bureau
+
+**4 zones** (`us`, `ca`, `gb`, `autre` — le reste du monde, pays vide compris) :
+
+| Zone | n | % canulars | Recall | Precision |
+|---|---|---|---|---|
+| us | 15 388 | 0,70 % | 4,67 % | 23,81 % |
+| ca | 617 | 1,13 % | 0,00 % | 0,00 % |
+| gb | 178 | 2,81 % | 0,00 % | 0,00 % |
+| autre | 2 086 | 1,01 % | 4,76 % | 3,45 % |
+| **global** | 18 269 | — | 4,29 % | 11,54 % |
+
+La moyenne globale (recall 4,29 %) cache un système qui ne rattrape **rien du tout** au Canada et au Royaume-Uni. Mais `ca` et `gb` pèsent 617 et 178 relevés : d'après la Phase 15 (140 canulars suffisent à faire bouger le recall de plusieurs points), un recall à 0,00 % sur 178 lignes contenant ~5 canulars n'est pas une preuve d'échec, c'est un échantillon trop petit pour conclure quoi que ce soit.
+
+**Décision : une seule frontière pour tout le monde, pas une par zone.** Trois raisons : (1) le modèle a très peu vu de données hors des États-Unis (moins de 21 % du fichier), donc ses probabilités hors zone US sont probablement aussi mal calibrées qu'inutiles à optimiser séparément ; (2) `ca` et `gb` sont trop petits pour calculer une frontière propre à eux sans que ce soit du bruit (encore la Phase 15) ; (3) le vrai problème n'est pas la frontière, c'est que le modèle n'a jamais assez appris hors des États-Unis pour qu'une frontière, quelle qu'elle soit, le rende bon là-bas.
